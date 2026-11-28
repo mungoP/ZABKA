@@ -1,4 +1,4 @@
-ZABKA motor board - JLCPCB order package (generated 2026-11-24 from motor_board.kicad_pcb saved 00:37)
+ZABKA motor board - JLCPCB order package (regenerated 2026-11-28 from motor_board.kicad_pcb after D2 orientation fix, commit e90c51c)
 
 UPLOAD
   Gerber:  motor_board_gerbers.zip
