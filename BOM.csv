@@ -29,7 +29,7 @@ Electronics,"DROK buck converter, 11–90 V in, 5 V 6 A out",Powers the Pi 4 fro
 Electronics,"USB-C male pigtail, 20 AWG, 5 A (2 pack)",Buck output into the Pi's USB-C port,1,$5.99,$5.99,Needs to be purchased,https://www.amazon.com/dp/B0HHK68YRS
 Electronics,XT30 connectors (20 pcs),Power taps to the 10 motor boards,1,$8.99,$8.99,Needs to be purchased,https://www.amazon.com/gp/product/B0G3GZK3HJ
 Electronics,"14 AWG silicone wire, 10 ft red + 10 ft black",Battery leads and the power trunk down each leg,1,$9.99,$9.99,Needs to be purchased,https://www.amazon.com/dp/B0C5QY73WC
-General,Overture PLA+ filament,3D printing,2,$13.99,$27.98,In hand,
-General,Overture PETG filament,3D printing,1,$12.48,$12.48,In hand,
+General,Overture PLA+ filament,3D printing,2,$13.99,$27.98,In hand,https://www.amazon.com/dp/B07PGYHYV8
+General,Overture PETG filament,3D printing,1,$12.48,$12.48,In hand,https://www.amazon.com/dp/B07PGYHYV8
 General,AITRIP ST-Link V2 programmer,SWD programmer for flashing and debugging the STM32 motor boards,1,$5.99,$5.99,Needs to be purchased,https://www.amazon.com/dp/B0D22S8WVX
 ,TOTAL,,,,"$1,962.55",,
