@@ -15,7 +15,7 @@ By Mungo Prus-Shearer and Adam Chrostowski
 </p>
 <p align="center"><em>Left: leg assembly (Onshape). Middle: motor controller board 3D render (KiCad). Right: motor controller PCB layout (KiCad).</em></p>
 
-## Specs (planned)
+## Specs
 
 |                      |                                                                                                |
 | -------------------- | ---------------------------------------------------------------------------------------------- |
