@@ -4,13 +4,16 @@
 
 By Mungo Prus-Shearer and Adam Chrostowski
 
-ŻABKA ("little frog" in Polish) is a DIY 3D-printed bipedal robot with custom FOC motor controllers on every joint. The current focus is the legs.
+**Why we made it:** we're passionate about robotics and decided a walking robot would be a fun project that connects multiple disciplines of engineering: mechanical design and 3D printing, PCB design, low-level firmware, and machine learning.
+
+ŻABKA ("little frog" in Polish) is a DIY 3D-printed bipedal robot. The current focus is building the legs and getting ready to (hopefully) present our project at Shen Zhen Maker Faire 2026.
 
 <p align="center">
-  <img src="docs/images/assembly.png" alt="ŻABKA leg assembly" height="400">
-  <img src="docs/images/motor_board.png" alt="ŻABKA motor controller board" height="400">
+  <img src="docs/images/onshape_assembly.png" alt="ŻABKA leg assembly in Onshape" height="300">
+  <img src="docs/images/motor_board_3D-render.png" alt="Motor controller board 3D render" height="300">
+  <img src="docs/images/motor_board_PCB.png" alt="Motor controller board PCB layout" height="300">
 </p>
-<p align="center"><em>Left: leg assembly (Onshape). Right: motor controller board (KiCad).</em></p>
+<p align="center"><em>Left: leg assembly (Onshape). Middle: motor controller board 3D render (KiCad). Right: motor controller PCB layout (KiCad).</em></p>
 
 ## Specs (planned)
 
@@ -36,6 +39,21 @@ flowchart LR
 ```
 
 The Pi runs the walking policy at 50 Hz. The ESP32 exchanges commands and joint state with all 10 motor boards over CAN at 200 Hz, and each board closes its own FOC current loop and PD position loop. See [`docs/system_architecture.md`](docs/system_architecture.md) for the full design.
+
+## Motor controller schematics
+
+Each joint has its own motor controller board, built around the STSPIN32G4. The full KiCad project is in [`pcb/motor_board/`](pcb/motor_board/).
+
+<p align="center">
+  <img src="docs/images/schematic_mcu.png" alt="Motor controller schematic: STSPIN32G4 MCU" width="49%">
+  <img src="docs/images/schematic_half-bridge.png" alt="Motor controller schematic: half-bridge power stage" width="49%">
+</p>
+<p align="center"><em>Left: STSPIN32G4 controller. Right: half-bridge power stage.</em></p>
+<p align="center">
+  <img src="docs/images/schematic_encoder.png" alt="Motor controller schematic: magnetic encoder" width="49%">
+  <img src="docs/images/schematic_CAN.png" alt="Motor controller schematic: CAN bus" width="49%">
+</p>
+<p align="center"><em>Left: AS5047P magnetic encoder. Right: CAN bus transceiver.</em></p>
 
 ## Repository map
 
