@@ -20,6 +20,16 @@ build/
 *.hex
 *.map
 
+# PlatformIO
+.pio/
+compile_commands.json
+
+# CubeMX regenerates its CMake project on every Generate (.ioc toolchain is
+# CMake); the motor controller builds with PlatformIO, so ignore those files.
+firmware/motor_controller/CMakeLists.txt
+firmware/motor_controller/CMakePresets.json
+firmware/motor_controller/cmake/
+
 # ESP-IDF
 sdkconfig.old
 managed_components/
