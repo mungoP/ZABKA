@@ -1,3 +1,5 @@
 CompileFlags:
-  CompilationDatabase: build/Debug
+  # Written by `pio run -t compiledb` (gitignored). clangd also needs
+  # --query-driver=**/arm-none-eabi-gcc in your editor to find newlib headers.
+  CompilationDatabase: .
   Remove: [-fcyclomatic-complexity, -fstack-usage]
