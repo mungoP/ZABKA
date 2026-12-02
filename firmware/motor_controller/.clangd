@@ -3,3 +3,14 @@ CompileFlags:
   # --query-driver=**/arm-none-eabi-gcc in your editor to find newlib headers.
   CompilationDatabase: .
   Remove: [-fcyclomatic-complexity, -fstack-usage]
+---
+# Host unit tests aren't in compile_commands.json (only firmware sources are),
+# so clangd borrows flags from a nearby firmware file. Add Unity's headers and
+# the test defines on top. The Unity path exists after the first
+# `pio test -e native`. UNITY_INCLUDE_CONFIG_H is dropped because the
+# unity_config.h it pulls in is generated per test run and then deleted.
+If:
+  PathMatch: test/.*
+CompileFlags:
+  Add: [-I.pio/libdeps/native/Unity/src, -DUNIT_TEST, -DPIO_UNIT_TESTING]
+  Remove: [-DUNITY_INCLUDE_CONFIG_H]
