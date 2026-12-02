@@ -21,9 +21,10 @@ motor_controller/
 ├── app/                     glue: scheduling, state machine
 │   ├── include/app/         app_init / app_loop API
 │   └── src/                 wires board ↔ control
+├── test/                    host unit tests for control/, one folder each
 ├── boards/stspin32g4.json    PlatformIO board definition
 ├── scripts/pio_extra.py     FPU/link flags, -Werror on board/ + app/
-├── platformio.ini           builds firmware, links everything
+├── platformio.ini           firmware envs + native test env
 └── motor_controller.ioc     CubeMX pins/clocks source of truth
 ```
 
@@ -58,6 +59,32 @@ pio run -t compiledb     # write compile_commands.json for clangd
 The output is `.pio/build/debug/firmware.elf`, with `firmware.bin` and `firmware.map` next to it.
 `.clangd` reads `compile_commands.json` in this folder. clangd also needs `--query-driver=**/arm-none-eabi-gcc`
 in your editor's clangd arguments so it can find the toolchain's system headers.
+
+## Host tests
+
+`control/` is unit-tested on this computer, with no board, by the `native` env in `platformio.ini`. It compiles
+`control/` and `test/` with the host compiler (Apple clang on macOS) and runs them with
+[Unity](https://github.com/ThrowTheSwitch/Unity), which PlatformIO downloads on the first run.
+
+```sh
+pio test -e native                    # build and run every test folder
+pio test -e native -f test_foc_math   # run one test folder
+pio test -e native -v                 # also print each test's output
+```
+
+- Each folder under `test/` is its own test program. Name it `test_<module>/` and put a `test_main.c` in it
+  with Unity's `setUp()` / `tearDown()`, one `test_<module>_<behaviour>()` function per case, and a `main()`
+  that runs them between `UNITY_BEGIN()` and `UNITY_END()`. `test/test_control_version/` is the template.
+- Tests only link `control/`. CubeMX, HAL, `board/` and `app/` never build on the host, so a test that needs
+  hardware behaviour uses a fake written in the test folder (for example a fake I2C register file).
+- The native build uses `-Werror` plus AddressSanitizer and UndefinedBehaviorSanitizer. An out-of-bounds
+  access, signed overflow or bad shift in `control/` aborts the test, and `-v` shows the file and line.
+- The firmware envs set `test_ignore = *`, so a bare `pio test` doesn't try to flash tests over ST-Link.
+  Always pass `-e native`.
+- clangd: `.clangd` adds Unity's headers for files under `test/`. They are found once `pio test -e native`
+  has run once.
+- Switching between `pio test` and `pio run` changes PlatformIO's project checksum, so the next firmware
+  build starts from a clean `.pio/build/`. This is expected and costs one full rebuild.
 
 ## Pin map
 
