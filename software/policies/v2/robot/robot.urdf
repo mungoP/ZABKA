@@ -1,0 +1,1117 @@
+<?xml version="1.0" ?>
+<!-- Generated using onshape-to-robot -->
+<!-- Onshape document_id: 3e27b53d76a35abf2f546acf / version_id: ed7569ad3a875770fafdfb6d -->
+<robot name="C:\Users\amchr\bipedal_sim">
+  <!-- Link housing -->
+  <link name="housing">
+    <inertial>
+      <origin xyz="-0 -0 0.0294722" rpy="0 0 0"/>
+      <mass value="0.96454"/>
+      <inertia ixx="0.000761499" ixy="-1.23e-10" ixz="-0" iyy="0.00544522" iyz="0" izz="0.00554196"/>
+    </inertial>
+    <!-- Part motor_cover -->
+    <visual>
+      <origin xyz="0.043374 -0 0.0650519" rpy="0.785398 -0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\motor_cover.stl"/>
+      </geometry>
+      <material name="motor_cover_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.043374 -0 0.0650519" rpy="0.785398 -0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\motor_cover.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part motor_cover_2 -->
+    <visual>
+      <origin xyz="-0.043374 0 0.0650519" rpy="0.785398 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\motor_cover.stl"/>
+      </geometry>
+      <material name="motor_cover_2_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.043374 0 0.0650519" rpy="0.785398 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\motor_cover.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pelvis_2 -->
+    <visual>
+      <origin xyz="-0.0666732 0 0.0417527" rpy="0.785398 -0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pelvis_2.stl"/>
+      </geometry>
+      <material name="pelvis_2_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0666732 0 0.0417527" rpy="0.785398 -0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pelvis_2.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pindisk_cover -->
+    <visual>
+      <origin xyz="-0.0769616 0 0.0314643" rpy="0.785398 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+      <material name="pindisk_cover_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0769616 0 0.0314643" rpy="0.785398 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pindisk_cover_2 -->
+    <visual>
+      <origin xyz="0.0769616 -0 0.0314643" rpy="0.785398 -0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+      <material name="pindisk_cover_2_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0769616 -0 0.0314643" rpy="0.785398 -0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link housing_2 -->
+  <link name="housing_2">
+    <inertial>
+      <origin xyz="0.0204871 -0.00848605 0.0361584" rpy="0 0 0"/>
+      <mass value="0.534228"/>
+      <inertia ixx="0.000586901" ixy="1.4542e-05" ixz="-7.44282e-05" iyy="0.000615985" iyz="3.08292e-05" izz="0.000494084"/>
+    </inertial>
+    <!-- Part midhousingnormal -->
+    <visual>
+      <origin xyz="0.0277857 -0.0115092 0.0429588" rpy="1.5708 -0 1.1781"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+      <material name="midhousingnormal_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0277857 -0.0115092 0.0429588" rpy="1.5708 -0 1.1781"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part elitemotorcoverattachment -->
+    <visual>
+      <origin xyz="-0.0128188 0.00530973 0.0429588" rpy="-0 -0 1.1781"/>
+      <geometry>
+        <mesh filename="package://assets\elitemotorcoverattachment.stl"/>
+      </geometry>
+      <material name="elitemotorcoverattachment_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0128188 0.00530973 0.0429588" rpy="-0 -0 1.1781"/>
+      <geometry>
+        <mesh filename="package://assets\elitemotorcoverattachment.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pcb_cover_bearing -->
+    <visual>
+      <origin xyz="-0.0128188 0.00530973 0.0429588" rpy="-0 -0 1.1781"/>
+      <geometry>
+        <mesh filename="package://assets\pcb_cover_bearing.stl"/>
+      </geometry>
+      <material name="pcb_cover_bearing_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0128188 0.00530973 0.0429588" rpy="-0 -0 1.1781"/>
+      <geometry>
+        <mesh filename="package://assets\pcb_cover_bearing.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part output_shaft -->
+    <visual>
+      <origin xyz="-0 -0 -0.007" rpy="-1.5708 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+      <material name="output_shaft_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 -0 -0.007" rpy="-1.5708 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pindisk_cover_3 -->
+    <visual>
+      <origin xyz="0.0310654 -0.0128677 0.0429588" rpy="-0 -0 1.1781"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+      <material name="pindisk_cover_3_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0310654 -0.0128677 0.0429588" rpy="-0 -0 1.1781"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link pindisk -->
+  <link name="pindisk">
+    <inertial>
+      <origin xyz="0.00353157 -0.0261028 -0.0229437" rpy="0 0 0"/>
+      <mass value="0.218156"/>
+      <inertia ixx="0.000288164" ixy="1.83105e-05" ixz="1.09643e-05" iyy="0.000184474" iyz="-7.52278e-05" izz="0.000161172"/>
+    </inertial>
+    <!-- Part hipbackleft -->
+    <visual>
+      <origin xyz="0 -0 0" rpy="-1.5708 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\hipbackleft.stl"/>
+      </geometry>
+      <material name="hipbackleft_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0 0" rpy="-1.5708 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\hipbackleft.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part hipfrontleft -->
+    <visual>
+      <origin xyz="0 -0 0" rpy="-1.5708 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontleft.stl"/>
+      </geometry>
+      <material name="hipfrontleft_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0 0" rpy="-1.5708 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontleft.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part output_shaft_2 -->
+    <visual>
+      <origin xyz="0 -0 -0.007" rpy="-1.5708 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+      <material name="output_shaft_2_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0 -0.007" rpy="-1.5708 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part output_shaft_3 -->
+    <visual>
+      <origin xyz="0.00881177 -0.0562231 -0.037175" rpy="-0 0 -3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+      <material name="output_shaft_3_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.00881177 -0.0562231 -0.037175" rpy="-0 0 -3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link housing_3 -->
+  <link name="housing_3">
+    <inertial>
+      <origin xyz="0.0128444 5.54968e-07 0.0658222" rpy="0 0 0"/>
+      <mass value="0.922316"/>
+      <inertia ixx="0.00355689" ixy="6.597e-09" ixz="-0.000641924" iyy="0.0037085" iyz="-1.4486e-08" izz="0.00102367"/>
+    </inertial>
+    <!-- Part pcbcoverhip3 -->
+    <visual>
+      <origin xyz="0 -0 0.05105" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\pcbcoverhip3.stl"/>
+      </geometry>
+      <material name="pcbcoverhip3_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0 0.05105" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\pcbcoverhip3.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part midhousingnormal_2 -->
+    <visual>
+      <origin xyz="0.030075 0 0.120009" rpy="1.5708 0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+      <material name="midhousingnormal_2_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.030075 0 0.120009" rpy="1.5708 0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part motor_cover_3 -->
+    <visual>
+      <origin xyz="-0 -0 0.05105" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\motor_cover.stl"/>
+      </geometry>
+      <material name="motor_cover_3_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 -0 0.05105" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\motor_cover.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pcb_cover_bearing_2 -->
+    <visual>
+      <origin xyz="-0.013875 0 0.120009" rpy="-0 0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pcb_cover_bearing.stl"/>
+      </geometry>
+      <material name="pcb_cover_bearing_2_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.013875 0 0.120009" rpy="-0 0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pcb_cover_bearing.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part midhousingnormal_3 -->
+    <visual>
+      <origin xyz="-0 -0 0.0071" rpy="3.14159 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+      <material name="midhousingnormal_3_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 -0 0.0071" rpy="3.14159 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part elitemotorcoverattachment_2 -->
+    <visual>
+      <origin xyz="-0.013875 0 0.120009" rpy="-0 0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\elitemotorcoverattachment.stl"/>
+      </geometry>
+      <material name="elitemotorcoverattachment_2_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.013875 0 0.120009" rpy="-0 0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\elitemotorcoverattachment.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pindisk_cover_4 -->
+    <visual>
+      <origin xyz="0.033625 0 0.120009" rpy="-0 0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+      <material name="pindisk_cover_4_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.033625 0 0.120009" rpy="-0 0 1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pindisk_cover_5 -->
+    <visual>
+      <origin xyz="-0 0 0.00355" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+      <material name="pindisk_cover_5_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 0 0.00355" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link housing_4 -->
+  <link name="housing_4">
+    <inertial>
+      <origin xyz="3.193e-09 -0.0988258 -0.0150681" rpy="0 0 0"/>
+      <mass value="0.676197"/>
+      <inertia ixx="0.00228444" ixy="8.3e-11" ixz="3.9e-11" iyy="0.000628381" iyz="8.22901e-05" izz="0.00214214"/>
+    </inertial>
+    <!-- Part hipfrontright -->
+    <visual>
+      <origin xyz="0.0773765 -0 -0" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontright.stl"/>
+      </geometry>
+      <material name="hipfrontright_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0773765 -0 -0" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontright.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part hipfrontright_2 -->
+    <visual>
+      <origin xyz="0.0773765 0 -0" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontright__2.stl"/>
+      </geometry>
+      <material name="hipfrontright_2_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0773765 0 -0" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontright__2.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pcb_cover_bearing_3 -->
+    <visual>
+      <origin xyz="-0 -0.131182 -0.05105" rpy="-1.5708 -0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\pcb_cover_bearing.stl"/>
+      </geometry>
+      <material name="pcb_cover_bearing_3_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 -0.131182 -0.05105" rpy="-1.5708 -0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\pcb_cover_bearing.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part midhousingnormal_4 -->
+    <visual>
+      <origin xyz="-0 -0.131182 -0.0181" rpy="3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+      <material name="midhousingnormal_4_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 -0.131182 -0.0181" rpy="3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part longmotorcover -->
+    <visual>
+      <origin xyz="-0 -0.131182 -0.05105" rpy="-1.5708 -0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\longmotorcover.stl"/>
+      </geometry>
+      <material name="longmotorcover_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 -0.131182 -0.05105" rpy="-1.5708 -0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\longmotorcover.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part output_shaft_4 -->
+    <visual>
+      <origin xyz="0 -0 -0.007" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+      <material name="output_shaft_4_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0 -0.007" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pindisk_cover_6 -->
+    <visual>
+      <origin xyz="-0 -0.131182 -0.00355" rpy="-1.5708 -0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+      <material name="pindisk_cover_6_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 -0.131182 -0.00355" rpy="-1.5708 -0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link pindisk_2 -->
+  <link name="pindisk_2">
+    <inertial>
+      <origin xyz="7.933e-09 -0.0282979 -0.0288525" rpy="0 0 0"/>
+      <mass value="0.541186"/>
+      <inertia ixx="0.000643029" ixy="-1e-12" ixz="-1.25e-10" iyy="0.0012749" iyz="-7.60739e-05" izz="0.000900064"/>
+    </inertial>
+    <!-- Part hipbackleft_2 -->
+    <visual>
+      <origin xyz="-0 -0 -0" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipbackleft__2.stl"/>
+      </geometry>
+      <material name="hipbackleft_2_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 -0 -0" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipbackleft__2.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part hipfrontleft_2 -->
+    <visual>
+      <origin xyz="-0 -0 -0" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontleft__2.stl"/>
+      </geometry>
+      <material name="hipfrontleft_2_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 -0 -0" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontleft__2.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part output_shaft_5 -->
+    <visual>
+      <origin xyz="0 -0 -0.007" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+      <material name="output_shaft_5_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0 -0.007" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Joint from housing_4 to pindisk_2 -->
+  <joint name="actuator_test_9" type="revolute">
+    <origin xyz="-0 -0.131182 0" rpy="0 -0 -0"/>
+    <parent link="housing_4"/>
+    <child link="pindisk_2"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.141592653589793" upper="3.141592653589793"/>
+  </joint>
+  <!-- Joint from housing_3 to housing_4 -->
+  <joint name="actuator_test_7" type="revolute">
+    <origin xyz="0.037175 0 0.120009" rpy="-1.5708 -0 -1.5708"/>
+    <parent link="housing_3"/>
+    <child link="housing_4"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.141592653589793" upper="3.141592653589793"/>
+  </joint>
+  <!-- Joint from pindisk to housing_3 -->
+  <joint name="actuator_test_5" type="revolute">
+    <origin xyz="0.00881177 -0.0492231 -0.037175" rpy="-1.5708 0 -3.14159"/>
+    <parent link="pindisk"/>
+    <child link="housing_3"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.141592653589793" upper="3.141592653589793"/>
+  </joint>
+  <!-- Joint from housing_2 to pindisk -->
+  <joint name="actuator_test_3" type="revolute">
+    <origin xyz="0.0343452 -0.0142263 0.0429588" rpy="-1.5708 0.785398 -1.9635"/>
+    <parent link="housing_2"/>
+    <child link="pindisk"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.141592653589793" upper="3.141592653589793"/>
+  </joint>
+  <!-- Joint from housing to housing_2 -->
+  <joint name="actuator_test_1" type="revolute">
+    <origin xyz="-0.0794718 0 0.0289541" rpy="2.39574 -0.274014 -1.85572"/>
+    <parent link="housing"/>
+    <child link="housing_2"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.141592653589793" upper="3.141592653589793"/>
+  </joint>
+  <!-- Link housing_5 -->
+  <link name="housing_5">
+    <inertial>
+      <origin xyz="-0.0204871 0.00848605 0.0361584" rpy="0 0 0"/>
+      <mass value="0.534228"/>
+      <inertia ixx="0.000586901" ixy="1.4542e-05" ixz="7.44282e-05" iyy="0.000615985" iyz="-3.08292e-05" izz="0.000494084"/>
+    </inertial>
+    <!-- Part elitemotorcoverattachment_3 -->
+    <visual>
+      <origin xyz="0.0128188 -0.00530973 0.0429588" rpy="0 0 -1.9635"/>
+      <geometry>
+        <mesh filename="package://assets\elitemotorcoverattachment.stl"/>
+      </geometry>
+      <material name="elitemotorcoverattachment_3_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0128188 -0.00530973 0.0429588" rpy="0 0 -1.9635"/>
+      <geometry>
+        <mesh filename="package://assets\elitemotorcoverattachment.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pcb_cover_bearing_4 -->
+    <visual>
+      <origin xyz="0.0128188 -0.00530973 0.0429588" rpy="0 0 -1.9635"/>
+      <geometry>
+        <mesh filename="package://assets\pcb_cover_bearing.stl"/>
+      </geometry>
+      <material name="pcb_cover_bearing_4_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0128188 -0.00530973 0.0429588" rpy="0 0 -1.9635"/>
+      <geometry>
+        <mesh filename="package://assets\pcb_cover_bearing.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part midhousingnormal_5 -->
+    <visual>
+      <origin xyz="-0.0277857 0.0115092 0.0429588" rpy="1.5708 0 -1.9635"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+      <material name="midhousingnormal_5_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0277857 0.0115092 0.0429588" rpy="1.5708 0 -1.9635"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pindisk_cover_7 -->
+    <visual>
+      <origin xyz="-0.0310654 0.0128677 0.0429588" rpy="0 0 -1.9635"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+      <material name="pindisk_cover_7_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0310654 0.0128677 0.0429588" rpy="0 0 -1.9635"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part output_shaft_6 -->
+    <visual>
+      <origin xyz="-0 0 -0.007" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+      <material name="output_shaft_6_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 0 -0.007" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link pindisk_3 -->
+  <link name="pindisk_3">
+    <inertial>
+      <origin xyz="-0.00353157 -0.0261028 -0.0229437" rpy="0 0 0"/>
+      <mass value="0.218156"/>
+      <inertia ixx="0.000288164" ixy="-1.83105e-05" ixz="-1.09643e-05" iyy="0.000184474" iyz="-7.52277e-05" izz="0.000161172"/>
+    </inertial>
+    <!-- Part hipfrontright_3 -->
+    <visual>
+      <origin xyz="0.0773765 -0 0" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontright__3.stl"/>
+      </geometry>
+      <material name="hipfrontright_3_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0773765 -0 0" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontright__3.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part hipfrontright_4 -->
+    <visual>
+      <origin xyz="0.0773765 -0 0" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontright__4.stl"/>
+      </geometry>
+      <material name="hipfrontright_4_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0773765 -0 0" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontright__4.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part output_shaft_7 -->
+    <visual>
+      <origin xyz="-0 -0 -0.007" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+      <material name="output_shaft_7_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 -0 -0.007" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part output_shaft_8 -->
+    <visual>
+      <origin xyz="-0.00881177 -0.0562231 -0.037175" rpy="0 0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+      <material name="output_shaft_8_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.00881177 -0.0562231 -0.037175" rpy="0 0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link housing_6 -->
+  <link name="housing_6">
+    <inertial>
+      <origin xyz="-0.0128444 5.58612e-07 0.0658222" rpy="0 0 0"/>
+      <mass value="0.922316"/>
+      <inertia ixx="0.00355689" ixy="-6.595e-09" ixz="0.000641924" iyy="0.0037085" iyz="-1.4657e-08" izz="0.00102367"/>
+    </inertial>
+    <!-- Part elitemotorcoverattachment_4 -->
+    <visual>
+      <origin xyz="0.013875 -0 0.120009" rpy="-0 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\elitemotorcoverattachment.stl"/>
+      </geometry>
+      <material name="elitemotorcoverattachment_4_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.013875 -0 0.120009" rpy="-0 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\elitemotorcoverattachment.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pcbcoverhip3_2 -->
+    <visual>
+      <origin xyz="-0 -0 0.05105" rpy="1.5708 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\pcbcoverhip3.stl"/>
+      </geometry>
+      <material name="pcbcoverhip3_2_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 -0 0.05105" rpy="1.5708 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\pcbcoverhip3.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pcb_cover_bearing_5 -->
+    <visual>
+      <origin xyz="0.013875 -0 0.120009" rpy="-0 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pcb_cover_bearing.stl"/>
+      </geometry>
+      <material name="pcb_cover_bearing_5_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.013875 -0 0.120009" rpy="-0 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pcb_cover_bearing.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part midhousingnormal_6 -->
+    <visual>
+      <origin xyz="-0 -0 0.0071" rpy="3.14159 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+      <material name="midhousingnormal_6_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 -0 0.0071" rpy="3.14159 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part motor_cover_4 -->
+    <visual>
+      <origin xyz="0 -0 0.05105" rpy="1.5708 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\motor_cover.stl"/>
+      </geometry>
+      <material name="motor_cover_4_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0 0.05105" rpy="1.5708 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\motor_cover.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part midhousingnormal_7 -->
+    <visual>
+      <origin xyz="-0.030075 0 0.120009" rpy="1.5708 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+      <material name="midhousingnormal_7_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.030075 0 0.120009" rpy="1.5708 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pindisk_cover_8 -->
+    <visual>
+      <origin xyz="0 0 0.00355" rpy="1.5708 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+      <material name="pindisk_cover_8_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.00355" rpy="1.5708 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pindisk_cover_9 -->
+    <visual>
+      <origin xyz="-0.033625 0 0.120009" rpy="-0 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+      <material name="pindisk_cover_9_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.033625 0 0.120009" rpy="-0 0 -1.5708"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link housing_7 -->
+  <link name="housing_7">
+    <inertial>
+      <origin xyz="3.491e-09 -0.0988154 -0.0150721" rpy="0 0 0"/>
+      <mass value="0.676321"/>
+      <inertia ixx="0.00228493" ixy="6.9e-11" ixz="4e-11" iyy="0.000628485" iyz="8.24458e-05" izz="0.00214256"/>
+    </inertial>
+    <!-- Part hipfrontleft_3 -->
+    <visual>
+      <origin xyz="0 0 0" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontleft__3.stl"/>
+      </geometry>
+      <material name="hipfrontleft_3_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="-1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontleft__3.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part longmotorcover_2 -->
+    <visual>
+      <origin xyz="0 -0.131182 -0.05105" rpy="-1.5708 0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\longmotorcover.stl"/>
+      </geometry>
+      <material name="longmotorcover_2_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.131182 -0.05105" rpy="-1.5708 0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\longmotorcover.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part hipbackleft_3 -->
+    <visual>
+      <origin xyz="0 0 0" rpy="-1.5708 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\hipbackleft__3.stl"/>
+      </geometry>
+      <material name="hipbackleft_3_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="-1.5708 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\hipbackleft__3.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part midhousingnormal_8 -->
+    <visual>
+      <origin xyz="0 -0.131182 -0.0181" rpy="3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+      <material name="midhousingnormal_8_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.131182 -0.0181" rpy="3.14159 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\midhousingnormal.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pcb_cover_bearing_6 -->
+    <visual>
+      <origin xyz="0 -0.131182 -0.05105" rpy="-1.5708 -0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\pcb_cover_bearing.stl"/>
+      </geometry>
+      <material name="pcb_cover_bearing_6_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.131182 -0.05105" rpy="-1.5708 -0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\pcb_cover_bearing.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part pindisk_cover_10 -->
+    <visual>
+      <origin xyz="0 -0.131182 -0.00355" rpy="-1.5708 0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+      <material name="pindisk_cover_10_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.131182 -0.00355" rpy="-1.5708 0 3.14159"/>
+      <geometry>
+        <mesh filename="package://assets\pindisk_cover.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part output_shaft_9 -->
+    <visual>
+      <origin xyz="-0 0 -0.007" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+      <material name="output_shaft_9_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 0 -0.007" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link pindisk_4 -->
+  <link name="pindisk_4">
+    <inertial>
+      <origin xyz="-8.299e-09 -0.0282979 -0.0288525" rpy="0 0 0"/>
+      <mass value="0.541186"/>
+      <inertia ixx="0.000643029" ixy="5e-12" ixz="1.32e-10" iyy="0.0012749" iyz="-7.60738e-05" izz="0.000900064"/>
+    </inertial>
+    <!-- Part hipfrontright_5 -->
+    <visual>
+      <origin xyz="0.229376 -0 0" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontright__5.stl"/>
+      </geometry>
+      <material name="hipfrontright_5_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.229376 -0 0" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontright__5.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part hipfrontright_6 -->
+    <visual>
+      <origin xyz="0.229376 -0 0" rpy="-1.5708 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontright__6.stl"/>
+      </geometry>
+      <material name="hipfrontright_6_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.229376 -0 0" rpy="-1.5708 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets\hipfrontright__6.stl"/>
+      </geometry>
+    </collision>
+    <!-- Part output_shaft_10 -->
+    <visual>
+      <origin xyz="0 0 -0.007" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+      <material name="output_shaft_10_material">
+        <color rgba="0.262745 0.282353 0.301961 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.007" rpy="-1.5708 0 0"/>
+      <geometry>
+        <mesh filename="package://assets\output_shaft.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Joint from housing_7 to pindisk_4 -->
+  <joint name="actuator_test_10" type="revolute">
+    <origin xyz="0 -0.131182 0" rpy="-0 -0 -0"/>
+    <parent link="housing_7"/>
+    <child link="pindisk_4"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.141592653589793" upper="3.141592653589793"/>
+  </joint>
+  <!-- Joint from housing_6 to housing_7 -->
+  <joint name="actuator_test_8" type="revolute">
+    <origin xyz="-0.037175 0 0.120009" rpy="-1.5708 0 1.5708"/>
+    <parent link="housing_6"/>
+    <child link="housing_7"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.141592653589793" upper="3.141592653589793"/>
+  </joint>
+  <!-- Joint from pindisk_3 to housing_6 -->
+  <joint name="actuator_test_6" type="revolute">
+    <origin xyz="-0.00881177 -0.0492231 -0.037175" rpy="-1.5708 0 3.14159"/>
+    <parent link="pindisk_3"/>
+    <child link="housing_6"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.141592653589793" upper="3.141592653589793"/>
+  </joint>
+  <!-- Joint from housing_5 to pindisk_3 -->
+  <joint name="actuator_test_4" type="revolute">
+    <origin xyz="-0.0343452 0.0142263 0.0429588" rpy="-1.5708 -0.785398 1.1781"/>
+    <parent link="housing_5"/>
+    <child link="pindisk_3"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.141592653589793" upper="3.141592653589793"/>
+  </joint>
+  <!-- Joint from housing to housing_5 -->
+  <joint name="actuator_test_2" type="revolute">
+    <origin xyz="0.0794718 -0 0.0289541" rpy="2.39574 -0.274014 1.28587"/>
+    <parent link="housing"/>
+    <child link="housing_5"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.141592653589793" upper="3.141592653589793"/>
+  </joint>
+</robot>
