@@ -22,7 +22,8 @@ motor_controller/
 │                            I2C, FDCAN, flash config pages, IWDG/reset, LED
 ├── app/                     glue: ISRs, 1 kHz tick, main loop, CAN handling
 │   ├── include/app/         app_init / app_loop / app_tick_1khz / fault hooks
-│   └── src/                 wires board ↔ control
+│   ├── src/                 wires board ↔ control
+│   └── blinky/              bring-up image (env:blinky) used instead of src/
 ├── test/                    host unit tests for control/, one folder each
 ├── boards/stspin32g4.json    PlatformIO board definition
 ├── scripts/pio_extra.py     FPU/link flags, -Werror on board/ + app/
@@ -81,8 +82,9 @@ survived. A regenerate that silently reverts one of them removes a safety featur
 | FDCAN1 one standard filter | `FDCAN1.StdFiltersNbr=1` | `Core/Src/fdcan.c` | Needed by `board/src/can.c` (IDs 0x000–0x0FF only) |
 
 Also edited, inside `USER CODE` blocks (these survive regeneration): `Core/Src/stm32g4xx_it.c` calls `app_nmi()`,
-`app_hardfault()` (HardFault, MemManage, BusFault, UsageFault) and `app_tick_1khz()` (SysTick);
-`Core/Src/main.c` `Error_Handler()` breaks TIM1 before spinning. The linker script `STM32G431xx_FLASH.ld` is
+`app_hardfault()` (HardFault, MemManage, BusFault, UsageFault), `board_led_boot_signature_tick()` and
+`app_tick_1khz()` (SysTick); `Core/Src/main.c` starts the LED boot signature before `app_init()`, and its
+`Error_Handler()` breaks TIM1, then flickers the LED forever (`board_led_panic()`). The linker script `STM32G431xx_FLASH.ld` is
 edited too (124 KB `FLASH` + 4 KB `CONFIG` region, `.noinit` section); CubeMX does not overwrite it unless asked.
 
 ### Configured at run time by `board/`, not in the `.ioc`
@@ -151,6 +153,9 @@ before the ISR does, the board faults with `ISR_OVERRUN` (16). A static estimate
 
 | Pattern | Meaning |
 | --- | --- |
+| Three quick flashes, then dark, right after reset | Boot signature: a new or restarted image is running. Every image shows it, driven from SysTick independently of `app/`. Repeating = the board keeps resetting |
+| Fast 20 Hz flicker | `Error_Handler()`: CubeMX/HAL init failed, most likely the 25 MHz HSE crystal did not start |
+| Even 1 Hz blink (500 ms on/off) | `blinky` bring-up image (`pio run -e blinky -t upload`), not the motor firmware |
 | Short flash every second | IDLE, ready |
 | Double flash every second | IDLE, not configured or not calibrated |
 | On | ARMED |
@@ -173,6 +178,7 @@ toolchain and the ST platform by itself. Run these from this folder:
 pio run                  # debug build (-O0 -g3), the default
 pio run -e release       # size-optimised build (-Os)
 pio run -t upload        # flash over ST-Link (SWD)
+pio run -e blinky -t upload  # bring-up image: gates held low, LED blinks, nothing else
 pio debug                # GDB session over ST-Link
 pio run -t compiledb     # write compile_commands.json for clangd
 ```
