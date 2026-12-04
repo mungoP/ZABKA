@@ -138,9 +138,10 @@ The battery is a 12S LiPo made from two 6S 4000 mAh packs soldered in series (36
 
 ## Safety and e-stop
 
-1. Pressing the e-stop, a broken e-stop wire, or no packet from the Pi for 50 ms makes the ESP32 command every motor to damping (phase short). The legs slump instead of flopping, and no regen energy is pumped into the bus. The stop latches until it is reset.
+1. Pressing the e-stop, a broken e-stop wire, or no packet from the Pi for 50 ms makes the ESP32 broadcast DISABLE, which puts every motor into **damping**. Damping is current-controlled: the board keeps its current loop running with Kp = 0, a small Kd and the current clamped to its continuous rating, so the legs slump instead of flopping. It is **not** a phase short, because a short gives an uncontrolled current of about back-EMF / R (about 24 A for a 170KV motor back-driven at 1000 rpm). The stop latches on the ESP32 until it is reset, and each board stays in damping until it gets an ENABLE.
 2. Each motor board also goes to damping on its own if it receives no valid CAN command for 50 ms, which covers a dead ESP32.
-3. The XT90-S is the hard power disconnect once the robot is stopped. A planned upgrade is a 48 V DC contactor in the main lead, driven by the e-stop's second NC contact.
+3. Any fault a board measures (overcurrent, over/undervoltage, overtemperature, I²t, encoder, gate driver, watchdog) turns all six of its gates off and latches. It clears only with a CAN CLEAR, which reboots the board, or a power cycle. The motor then coasts. The one exception: if the bus keeps rising above about 65 V while in fault, the board switches every low-side FET on to stop the motor pumping the bus toward the STSPIN32G4's 75 V limit. See [`can_protocol.md`](can_protocol.md#stop-states-and-timeout).
+4. The XT90-S is the hard power disconnect once the robot is stopped. A planned upgrade is a 48 V DC contactor in the main lead, driven by the e-stop's second NC contact.
 
 ## Upgrade paths
 

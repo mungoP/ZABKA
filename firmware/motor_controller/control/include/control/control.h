@@ -11,7 +11,7 @@
 #include <stdint.h>
 
 #define CONTROL_VERSION_MAJOR 0U
-#define CONTROL_VERSION_MINOR 1U
+#define CONTROL_VERSION_MINOR 2U
 
 /** @return Control core version packed as (major << 8) | minor. */
 uint16_t control_version(void);

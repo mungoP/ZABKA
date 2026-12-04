@@ -11,9 +11,10 @@ motor_controller/
 │   ├── Inc/                 generated peripheral headers
 │   └── Src/                 generated init, ISRs, main
 ├── Drivers/                 ST HAL + CMSIS (vendor)
-├── control/                 pure C FOC core, no HAL
+├── control/                 pure C control core, no HAL
 │   ├── include/control/     public core headers
-│   ├── src/                 FOC math, encoder, PLL, CAN codec
+│   ├── src/                 FOC math, encoder, PLL, gate-driver registers,
+│   │                        config record, calibration, faults, state machine
 │   └── library.json         builds it as a separate PIO library
 ├── board/                   thin HAL wrappers per peripheral
 │   ├── include/board/       driver interfaces app calls
@@ -43,7 +44,23 @@ motor_controller/
 - **`app/`** connects `board/` and `control/`. It holds the top-level state machine and decides what runs in
   the PWM interrupt and what runs in the main loop.
 
-Dependencies only go one way: `app → board + control`, `board → HAL`, `control → nothing`.
+Dependencies only go one way: `app → board + control`, `board → HAL`, `control → common`.
+The CAN protocol lives in `../common/include/zabka/can_protocol.h`, a header-only file that the ESP32 bridge
+will compile too.
+
+### Control core modules (`control/`)
+
+| Module | What it does |
+| --- | --- |
+| `mc_math` | Angle wrapping, fast sin/cos, Clarke/Park, space-vector PWM |
+| `mc_pi`, `mc_pll` | dq current PI with anti-windup; velocity PLL |
+| `as5047p` | Encoder frames, parity, error-flag recovery, DIAAGC checks, turn counting |
+| `stspin32g4` | Gate-driver register map and the init / clear / lock sequences (I²C supplied by `board/`) |
+| `mc_config` | Flash config record: CRC, two-page alternation, validation |
+| `mc_calib` | Motor calibration (R, L, pole pairs, direction, encoder offset) |
+| `mc_faults`, `mc_analog` | Limits, fault checks, I²t, derating, ADC conversions |
+| `mc_supervisor` | IDLE / ARMED / DAMPING / FAULT / CALIBRATING transitions |
+| `mc_ctrl` | The 20 kHz and 1 kHz control steps that tie everything together |
 
 ## Hand edits to CubeMX output
 
@@ -162,6 +179,96 @@ Not connected on the board: PA8, PA9, PB6, PB7, PB9, PB10, PC1–PC5, PC13–PC1
 
 The gate driver outputs (GHS1–3, GLS1–3, OUT1–3, BOOT1–3) and the power pins (VM, VCC, REGIN, SW, SCREF) are
 pins of the driver, not of the MCU. See the `controller` sheet in the schematic.
+
+## Board configuration and calibration
+
+Each board keeps one small config record in flash, and copies it to RAM at boot. The CAN messages named
+below are defined in [`docs/can_protocol.md`](../../docs/can_protocol.md).
+
+### Flash layout
+
+The STM32G431 has 128 KB of flash in one bank of 64 × 2 KB pages (RM0440 §5.3.1, Table 28). The last two
+pages are reserved for config and are removed from the linker's `FLASH` region:
+
+| Page | Address | Use |
+| --- | --- | --- |
+| 0–61 | `0x08000000`–`0x0801EFFF` | Firmware (124 KB) |
+| 62 | `0x0801F000` | Config record, slot A |
+| 63 | `0x0801F800` | Config record, slot B |
+
+A record is 48 bytes:
+
+- Header: magic `ZBKC`, version, size and a sequence number.
+- Config: node ID, motor variant, flags (configured, calibrated, motor NTC fitted), pole pairs, encoder
+  direction, gear ratio, encoder offset, phase R and phase L.
+- Trailer: a CRC-32.
+
+A save always writes the slot that does *not* hold the newest valid record, with the sequence number + 1,
+then reads it back. At boot the newest slot that passes the magic, version, CRC and range checks wins. A
+power cut mid-write can only spoil the slot being written, so the previous record survives. A half-written
+double word that fails ECC raises a flash NMI; the firmware catches that for the config pages and treats the
+slot as invalid. Flash is written only in IDLE, with PWM off, because an erase or program stalls the CPU
+(RM0440 §5.3.5).
+
+A blank board loads defaults:
+
+- unconfigured, answering on setup ID 15
+- 170KV limits (the lower ones)
+- gear ratio 20
+- no motor NTC
+- uncalibrated
+
+### Giving a board its ID and motor variant
+
+1. Put **only this board** on the bus and power it. An unconfigured board answers on ID 15.
+2. Send `CONFIG` to ID `0x07F` with the node ID (1–14), the variant (0 = 170KV, 1 = 240KV), the gear ratio
+   × 100 (2000) and the motor-NTC flag (0 unless a thermistor is glued to the windings and wired to J3).
+3. The board writes flash, sends an `ACK`, then sends `INFO` page 0 from its new ID. To change a setting
+   later, send `CONFIG` to that new ID, again with only that board on the bus.
+
+The variant selects the current limits in the table below. Changing the variant clears the calibration,
+because a different motor needs a new one.
+
+### Calibrating the motor
+
+Calibration needs the board configured, VM on, and the joint free to turn about 10° at the output. It takes
+about 8 s.
+
+1. Send `CALIBRATE` (byte 0 = `0xCA`). The board pre-charges the bootstraps, then:
+   - Holds half and then all of the test current (0.5 × `I_CONT_A`) on the d-axis. Phase
+     **R** = ΔV / ΔI between the two points, which cancels the dead-time error.
+   - Steps the voltage ±0.5 V and measures di/dt to get **L**.
+   - Aligns the rotor, then turns the field 4 electrical turns forward, back and forward again. That gives
+     the **pole pairs** (must be 14), the **encoder direction** and the **encoder offset**. The offset is
+     averaged over both directions so friction lag cancels.
+2. On success the board stores the result in flash and sends `INFO` page 1 (pole pairs, direction, R, L,
+   result code). On failure nothing is stored, and page 1 carries the error code.
+3. Compare the measured R with the table below: line-to-line resistance = 2 × phase R. The current-loop
+   gains come from R and L (1 kHz bandwidth).
+
+An unconfigured or uncalibrated board refuses `ENABLE`.
+
+### Zeroing at every power-up
+
+The joint zero is **not** stored. The AS5047P is single-turn and sits on the motor, behind a 20:1 gearbox, so
+after a power cycle the joint angle is ambiguous across 20 motor turns. At every power-up:
+
+1. Put the robot in a known pose (stand or jig).
+2. Send `ZERO` to each board, with that joint's angle in the pose as a float (DLC 4), or with DLC 0 for 0 rad.
+3. Then `ENABLE`. A board that has not been zeroed since power-up refuses `ENABLE`.
+
+Joint position = encoder direction × (motor position − motor position at ZERO) / gear ratio + the ZERO value.
+Positive joint motion is the direction the rotor turns when the field steps U → V → W. Any per-joint sign
+change to match the robot model belongs in the bridge.
+
+### Stop states
+
+| State | Power stage | Cleared by |
+| --- | --- | --- |
+| IDLE | PWM off (power-up state; config and calibration happen here) | `ENABLE` / `CALIBRATE` |
+| ARMED | Impedance control from `COMMAND` at 200 Hz | `DISABLE`, 50 ms without a `COMMAND`, a fault |
+| DAMPING | Current-controlled, **not** a phase short: Kp = 0, Kd = 1 N·m·s/rad (joint side), current ≤ `I_CONT_A`, every fault check on. If the encoder or current sense fails, the board goes to FAULT | `ENABLE` |
+| FAULT | All six gates off, latched. If VBUS keeps rising above 65 V, all low sides go on until it falls below 60 V | `CLEAR` (reboot) or a power cycle |
 
 ## Motors and safety limits
 
