@@ -74,7 +74,7 @@ void MX_GPIO_Init(void)
   /*Configure GPIO pin : PE14 */
   GPIO_InitStruct.Pin = GPIO_PIN_14;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
 
   /*Configure GPIO pin : PA10 */
@@ -101,5 +101,11 @@ void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 2 */
-
+/*
+ * PE14 = READY from the gate driver (inside the STSPIN32G4 package). It is an
+ * open-drain output with no external pull-up, so the MCU's internal pull-up is
+ * the only thing that lets it read high. DS13630 Rev 3 Table 7 lists PE14 as
+ * "Input with pull-up"; Table 15 / Section 5.5.2 describe READY as open-drain.
+ * Hand-edited together with motor_controller.ioc (PE14.GPIO_PuPd).
+ */
 /* USER CODE END 2 */
