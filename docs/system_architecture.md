@@ -25,7 +25,7 @@ flowchart LR
     ESP <-- "SN65HVD230" --> R
 ```
 
-Each leg has 5 joints (3 hip, 1 knee, 1 ankle), for 10 joints in total. Every joint is a MAD 5008 170KV BLDC motor with a ŻABKA motor controller board mounted on its back.
+Each leg has 5 joints (3 hip, 1 knee, 1 ankle), for 10 joints in total. Every joint is a MAD 5008 EEE V2.0 BLDC motor (170KV or 240KV; see [`firmware/motor_controller/README.md`](../firmware/motor_controller/README.md#motors-and-safety-limits) for per-variant limits) with a ŻABKA motor controller board mounted on its back.
 
 The work is split into three layers so that only the lowest one has to be hard real-time:
 
