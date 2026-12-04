@@ -24,7 +24,7 @@ env.Append(
     ],
 )
 
-STRICT = ["-Wall", "-Wextra", "-Werror"]
+STRICT = ["-Wall", "-Wextra", "-Werror", "-Wdouble-promotion", "-Wfloat-conversion", "-Wshadow"]
 
 
 def strict_warnings(env, node):

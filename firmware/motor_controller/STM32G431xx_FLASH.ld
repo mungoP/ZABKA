@@ -56,8 +56,16 @@ ENTRY(Reset_Handler)
 MEMORY
 {
 RAM (xrw)      : ORIGIN = 0x20000000, LENGTH = 32K
-FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 128K
+/* ZABKA: the last two 2 KB pages (62 and 63, RM0440 Rev 9 Section 5.3.1,
+ * Table 28) hold the board config record (control/mc_config.h), so the
+ * program region stops at 124 KB. Do not let CubeMX regenerate this file. */
+FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 124K
+CONFIG (r)      : ORIGIN = 0x801F000, LENGTH = 4K
 }
+
+/* Config pages, for board/src/flash_config.c. */
+_config_start = ORIGIN(CONFIG);
+_config_page_size = 2048;
 
 /* Highest address of the user mode stack */
 _estack = ORIGIN(RAM) + LENGTH(RAM);    /* end of RAM */
@@ -225,6 +233,15 @@ SECTIONS
 
   PROVIDE( __bss_start = __tbss_start );
   PROVIDE( __bss_size = __bss_end - __bss_start );
+
+  /* ZABKA: fault record that survives a reset (board/src/system.c). Outside
+   * _sbss.._ebss, so the startup code never zeroes it. */
+  .noinit (NOLOAD) : ALIGN(4)
+  {
+    *(.noinit)
+    *(.noinit*)
+    . = ALIGN(4);
+  } >RAM
 
   /* User_heap_stack section, used to check that there is enough RAM left */
   ._user_heap_stack (NOLOAD) :

@@ -1,14 +1,19 @@
 {
   "name": "control",
-  "version": "0.1.0",
-  "description": "Hardware-free control core: FOC math, encoder decoding, estimators, protocol codecs. Must not depend on the STM32 HAL or any hardware header, so it also builds on the host for unit tests.",
+  "version": "0.2.0",
+  "description": "Hardware-free control core: FOC math, encoder decoding, estimators, gate-driver register logic, config storage format, calibration, fault logic and the stop-state machine. Must not depend on the STM32 HAL or any hardware header, so it also builds on the host for unit tests.",
   "build": {
     "srcDir": "src",
     "includeDir": "include",
     "flags": [
       "-Wall",
       "-Wextra",
-      "-Werror"
+      "-Werror",
+      "-Wdouble-promotion",
+      "-Wfloat-conversion",
+      "-Wshadow",
+      "-I../../common/include",
+      "-O2"
     ]
   }
 }

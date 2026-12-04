@@ -41,18 +41,18 @@ void MX_FDCAN1_Init(void)
   hfdcan1.Init.ClockDivider = FDCAN_CLOCK_DIV1;
   hfdcan1.Init.FrameFormat = FDCAN_FRAME_CLASSIC;
   hfdcan1.Init.Mode = FDCAN_MODE_NORMAL;
-  hfdcan1.Init.AutoRetransmission = DISABLE;
+  hfdcan1.Init.AutoRetransmission = ENABLE;
   hfdcan1.Init.TransmitPause = DISABLE;
   hfdcan1.Init.ProtocolException = DISABLE;
-  hfdcan1.Init.NominalPrescaler = 16;
-  hfdcan1.Init.NominalSyncJumpWidth = 1;
-  hfdcan1.Init.NominalTimeSeg1 = 1;
-  hfdcan1.Init.NominalTimeSeg2 = 1;
+  hfdcan1.Init.NominalPrescaler = 2;
+  hfdcan1.Init.NominalSyncJumpWidth = 17;
+  hfdcan1.Init.NominalTimeSeg1 = 67;
+  hfdcan1.Init.NominalTimeSeg2 = 17;
   hfdcan1.Init.DataPrescaler = 1;
   hfdcan1.Init.DataSyncJumpWidth = 1;
   hfdcan1.Init.DataTimeSeg1 = 1;
   hfdcan1.Init.DataTimeSeg2 = 1;
-  hfdcan1.Init.StdFiltersNbr = 0;
+  hfdcan1.Init.StdFiltersNbr = 1;
   hfdcan1.Init.ExtFiltersNbr = 0;
   hfdcan1.Init.TxFifoQueueMode = FDCAN_TX_FIFO_OPERATION;
   if (HAL_FDCAN_Init(&hfdcan1) != HAL_OK)
@@ -60,7 +60,16 @@ void MX_FDCAN1_Init(void)
     Error_Handler();
   }
   /* USER CODE BEGIN FDCAN1_Init 2 */
-
+  /*
+   * Hand-edited together with motor_controller.ioc (FDCAN1.*):
+   *  - 1 Mbit/s nominal: fdcan_ker_ck = PCLK1 = 170 MHz, NBRP = 2 -> 85 MHz
+   *    time quantum, 1 + 67 + 17 = 85 tq per bit, sample point 80 % (the
+   *    ESP32 TWAI 1 Mbit/s default is also 80 %). SJW = 17.
+   *    RM0440 Rev 9 Section 44.3.3 (bit timing), 44.4.7 (FDCAN_NBTP ranges).
+   *  - Automatic retransmission ON (CCCR.DAR = 0): replies lose arbitration to
+   *    commands by design and must be retried, not dropped.
+   *  - One standard-ID filter (board/src/can.c installs it).
+   */
   /* USER CODE END FDCAN1_Init 2 */
 
 }
