@@ -143,3 +143,68 @@ Not connected on the board: PA8, PA9, PB6, PB7, PB9, PB10, PC1–PC5, PC13–PC1
 
 The gate driver outputs (GHS1–3, GLS1–3, OUT1–3, BOOT1–3) and the power pins (VM, VCC, REGIN, SW, SCREF) are
 pins of the driver, not of the MCU. See the `controller` sheet in the schematic.
+
+## Motors and safety limits
+
+The joints use MAD 5008 EEE V2.0 motors in two windings, 170KV and 240KV. The firmware must know which variant
+a board drives (build flag or CAN config) and pick its column below. On **any** fault the board disables all six
+gate outputs (the motor coasts), latches the fault, and blinks the fault code on the status LED. It only
+re-arms after an explicit CAN clear command (which reboots the board) or a power cycle.
+
+### Motor data
+
+| | 170KV | 240KV | Source / confidence |
+| --- | --- | --- | --- |
+| Pole pairs | 14 | 14 | MAD product page (both variants) |
+| Winding wire rating | 180 °C | 180 °C | MAD product page |
+| Magnet rating | 150 °C | 150 °C | MAD product page. **Lowest limit in the motor** |
+| Built-in thermistor | none listed | none listed | MAD product page. J3 needs one glued to the windings |
+| Resistance (line-to-line, assumed) | 240 mΩ | 154 mΩ (104 mΩ on a reseller page) | MAD per-KV pages via search, not read directly. Measured at calibration and compared |
+| Max current (180 s, on a propeller) | 13 A | not found, ≈18 A scaled by KV | MAD 170KV page via search. 240KV is an estimate |
+| Kt ≈ 8.27 / KV | 0.049 N·m/A | 0.034 N·m/A | Standard estimate, refine on the bench |
+
+The 180 s rating assumes propeller airflow. A leg joint gets none, so continuous current is set to about 60 % of it.
+
+### Current limits (both variants share the same sense chain)
+
+Shunt 1 mΩ × op-amp gain ≈ 33 (49.9 kΩ / 1.5 kΩ) ≈ 33 mV/A, about 41 ADC counts per amp around the 1.65 V mid-point,
+so the ADC range is ±49 A.
+
+| Constant | 170KV | 240KV | Meaning |
+| --- | --- | --- | --- |
+| `I_CONT_A` | 8 A | 11 A | Continuous current. The I²t model cools toward this level |
+| `I_LIMIT_A` | 20 A | 27 A | Clamp on the commanded current (about 1.5 × the 180 s rating) |
+| `I2T_LIMIT` | 672 A²·s | 1216 A²·s | (I_LIMIT² − I_CONT²) × 2 s: about 2 s at the clamp before a fault |
+| `I_TRIP_A` | 25 A | 34 A | Instant fault if any phase exceeds this in the PWM ISR (I_LIMIT + 25 %) |
+| ADC rail fault | < 50 or > 4045 counts | same | Saturated reading means the current can't be measured, so fault |
+
+The gate driver's own VDS short protection (SCREF ≈ 0.43 V from R3/R4, HYG053N10 Rds(on) 4.6–5.3 mΩ at 25 °C)
+trips at roughly 50–90 A depending on FET temperature. It protects the MOSFETs, not the motor.
+
+### Voltage and temperature limits
+
+| Constant | Value | ADC counts | Meaning |
+| --- | --- | --- | --- |
+| VBUS scale | 47.7 counts/V | | R11 75 kΩ / R12 3 kΩ into a 3.3 V ADC. Full scale 85.8 V |
+| `VBUS_REGEN_V` | 53 V | 2530 | Cut back braking torque above a full 12S pack (50.4 V) |
+| `VBUS_OV_V` | 58 V | 2768 | Fault. STSPIN32G4 VM is 75 V max, FETs and bulk capacitor 100 V |
+| `VBUS_UV_V` | 30 V | 1432 | Fault while armed. The battery's own low cut-off is the ESP32's job |
+| `FET_TEMP_WARN` | 80 °C | 598 | Derate. TH1 (10 kΩ NTC, B ≈ 3380 assumed) to GND, 10 kΩ pull-up |
+| `FET_TEMP_TRIP` | 100 °C | 380 | Fault. Board reading lags the 175 °C FET junction |
+| `MOTOR_TEMP_WARN` | 80 °C | 462 | Derate, if a 10 kΩ B3950 NTC is fitted to J3 |
+| `MOTOR_TEMP_TRIP` | 100 °C | 267 | Fault. Leaves margin under the 150 °C magnets, since the sensor reads windings, not magnets |
+| NTC open | | > 4050 | Sensor fault. With no motor NTC fitted, set `MOTOR_NTC_FITTED = 0` and rely on I²t |
+
+Both temperature channels fall as temperature rises (NTC to ground). The VBUS counts assume VDDA = 3.3 V, but
+REG3V3 can be 3.1–3.5 V (DS13630). Correct with VREFINT, or VBUS can read up to ±6 % off. The NTC dividers are
+ratiometric to the same rail, so they are not affected.
+
+### Other faults
+
+| Fault | Trigger |
+| --- | --- |
+| Gate driver (nFAULT → TIM1_BKIN) | VDS short, driver thermal shutdown, VCC UVLO. Hardware break, no CPU needed |
+| Driver STATUS (I2C 0x80, every 10 ms) | VDS_P, THSD or VCC_UVLO set, gate driver unlocked while armed, or 3 failed reads |
+| Encoder | AS5047P error flag or parity error |
+| CAN timeout | No valid command for 50 ms while armed |
+| Watchdog / HardFault / CPU lockup / clock failure | Board reboots straight into the fault state. Lockup and CSS also hit the TIM1 break in hardware |

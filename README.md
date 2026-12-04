@@ -21,7 +21,7 @@ By Mungo Prus-Shearer and Adam Chrostowski
 | -------------------- | ---------------------------------------------------------------------------------------------- |
 | **Height**           | 0.45m (without upper body) 0.85m (full body)                                                   |
 | **Legs**             | 5 DoF each (3 hip, 1 knee, 1 ankle), 10 DoF total                                              |
-| **Actuators**        | MAD 5008 170KV BLDC motors, each with a custom STSPIN32G4 FOC controller board, on one CAN bus |
+| **Actuators**        | MAD 5008 EEE V2.0 BLDC motors (a mix of 170KV and 240KV), each with a custom STSPIN32G4 FOC controller board, on one CAN bus |
 | **Compute**          | Raspberry Pi 4 running the walking policy, ESP32-C3 as the real-time CAN bridge                |
 | **Power**            | 12S LiPo, two 6S 4000 mAh packs soldered in series (36–50.4 V)                                 |
 | **Structure**        | 3D-printed PETG, 4 walls, 10–20 % infill                                                       |
