@@ -75,7 +75,7 @@ Every identifier is `function << 4 | node`, 11 bits.
 | `DISABLE` 0x01 | 0x010–0x01F | bridge → board | any | Go to DAMPING. Node 0 = every board (e-stop). |
 | `ENABLE` 0x02 | 0x020–0x02F | bridge → board | any | IDLE or DAMPING → ARMED. |
 | `ZERO` 0x03 | 0x030–0x03F | bridge → board | 0 or 4 | Set the joint position here to 0 rad (DLC 0) or to a float32 value in rad (DLC 4, little endian). |
-| `CLEAR` 0x04 | 0x040–0x04F | bridge → board | any | Clear a fault by rebooting the board. Refused while ARMED. Node 0 allowed. |
+| `CLEAR` 0x04 | 0x040–0x04F | bridge → board | any | Clear a fault by rebooting the board. Refused (BAD_STATE) while ARMED, DAMPING or CALIBRATING, or while the over-voltage phase short is on. Node 0 allowed. |
 | `COMMAND` 0x05 | 0x050–0x05F | bridge → board | 8 | MIT impedance command, 200 Hz. The only frame that feeds the timeout. |
 | `CALIBRATE` 0x06 | 0x060–0x06F | bridge → board | 1 | Run motor calibration. Byte 0 must be `0xCA`. IDLE only. |
 | `CONFIG` 0x07 | 0x070–0x07F | bridge → board | 8 | Set node ID, motor variant, gear ratio, motor-NTC flag. IDLE only. |

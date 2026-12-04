@@ -85,7 +85,7 @@ void MX_TIM1_Init(void)
   LL_TIM_OC_Init(TIM1, LL_TIM_CHANNEL_CH4, &TIM_OC_InitStruct);
   LL_TIM_OC_DisableFast(TIM1, LL_TIM_CHANNEL_CH4);
   LL_TIM_SetTriggerOutput(TIM1, LL_TIM_TRGO_RESET);
-  LL_TIM_SetTriggerOutput2(TIM1, LL_TIM_TRGO2_OC4_RISINGFALLING);
+  LL_TIM_SetTriggerOutput2(TIM1, LL_TIM_TRGO2_OC4);
   LL_TIM_DisableMasterSlaveMode(TIM1);
   LL_TIM_SetBreakInputSourcePolarity(TIM1, LL_TIM_BREAK_INPUT_BKIN, LL_TIM_BKIN_SOURCE_BKIN, LL_TIM_BKIN_POLARITY_HIGH);
   LL_TIM_EnableBreakInputSource(TIM1, LL_TIM_BREAK_INPUT_BKIN, LL_TIM_BKIN_SOURCE_BKIN);
@@ -122,6 +122,11 @@ void MX_TIM1_Init(void)
    *    and both MOSFETs of every half-bridge are off (DS13630 Table 14).
    *  - AOE = 0: MOE is never re-set by hardware after a break; only software
    *    can re-arm (RM0440 Section 29.3.18).
+   *  - TRGO2 = OC4REF (CR2.MMS2 = 0111, RM0440 Section 29.6.2), hand-edited
+   *    with motor_controller.ioc TIM1.TIM_MasterOutputTrigger2. The generated
+   *    "rising or falling" setting (1010) pulses TRGO2 on BOTH edges of OC4REF,
+   *    i.e. two ADC triggers per PWM period. With the level signal the ADCs
+   *    pick one edge (falling, just before the counter peak; board/src/analog.c).
    */
   /* USER CODE END TIM1_Init 2 */
   LL_AHB2_GRP1_EnableClock(LL_AHB2_GRP1_PERIPH_GPIOE);

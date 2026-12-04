@@ -12,7 +12,8 @@
       "-Wdouble-promotion",
       "-Wfloat-conversion",
       "-Wshadow",
-      "-I../../common/include"
+      "-I../../common/include",
+      "-O2"
     ]
   }
 }

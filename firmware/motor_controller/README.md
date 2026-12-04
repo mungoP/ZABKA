@@ -16,11 +16,12 @@ motor_controller/
 │   ├── src/                 FOC math, encoder, PLL, gate-driver registers,
 │   │                        config record, calibration, faults, state machine
 │   └── library.json         builds it as a separate PIO library
-├── board/                   thin HAL wrappers per peripheral
+├── board/                   thin HAL/LL wrappers per peripheral
 │   ├── include/board/       driver interfaces app calls
-│   └── src/                 LED now; SPI/ADC/PWM/CAN later
-├── app/                     glue: scheduling, state machine
-│   ├── include/app/         app_init / app_loop API
+│   └── src/                 PWM + break, ADC/op-amps, encoder SPI, gate-driver
+│                            I2C, FDCAN, flash config pages, IWDG/reset, LED
+├── app/                     glue: ISRs, 1 kHz tick, main loop, CAN handling
+│   ├── include/app/         app_init / app_loop / app_tick_1khz / fault hooks
 │   └── src/                 wires board ↔ control
 ├── test/                    host unit tests for control/, one folder each
 ├── boards/stspin32g4.json    PlatformIO board definition
@@ -74,9 +75,93 @@ survived. A regenerate that silently reverts one of them removes a safety featur
 | PE14 (READY) internal pull-up | `PE14.GPIO_PuPd=GPIO_PULLUP` | `Core/Src/gpio.c`, PE14 `Pull = GPIO_PULLUP` | READY is open-drain with no external pull-up. DS13630 Table 7: "Input with pull-up" |
 | TIM1 OSSI = 1 | `TIM1.OffStateIDLEMode=TIM_OSSI_ENABLE` | `Core/Src/tim.c`, `OSSIState = LL_TIM_OSSI_ENABLE` | After a break the timer drives all six gate inputs low instead of releasing them to Hi-Z. RM0440 §29.6.20, Table 282 |
 | TIM1 OSSR = 1 | `TIM1.OffStateRunMode=TIM_OSSR_ENABLE` | `Core/Src/tim.c`, `OSSRState = LL_TIM_OSSR_ENABLE` | Same, while MOE = 1 |
+| TIM1 TRGO2 = OC4REF | `TIM1.TIM_MasterOutputTrigger2=TIM_TRGO2_OC4REF` | `Core/Src/tim.c`, `LL_TIM_TRGO2_OC4` | The generated "rising or falling" mode (MMS2 = 1010) pulses on both edges, so the ADC triggered twice per PWM period. RM0440 §29.6.2 |
+| FDCAN1 1 Mbit/s | `FDCAN1.NominalPrescaler=2`, `NominalTimeSeg1=67`, `NominalTimeSeg2=17`, `NominalSyncJumpWidth=17` | `Core/Src/fdcan.c` | Generated timing was 1 + 1 + 1 tq at /16 (3.5 Mbit/s). Now 85 tq per bit at 85 MHz, sample point 80 %. RM0440 §44.3.3 |
+| FDCAN1 auto-retransmission | `FDCAN1.AutoRetransmission=ENABLE` | `Core/Src/fdcan.c` | Replies lose arbitration to commands by design; one-shot mode would drop them |
+| FDCAN1 one standard filter | `FDCAN1.StdFiltersNbr=1` | `Core/Src/fdcan.c` | Needed by `board/src/can.c` (IDs 0x000–0x0FF only) |
+
+Also edited, inside `USER CODE` blocks (these survive regeneration): `Core/Src/stm32g4xx_it.c` calls `app_nmi()`,
+`app_hardfault()` (HardFault, MemManage, BusFault, UsageFault) and `app_tick_1khz()` (SysTick);
+`Core/Src/main.c` `Error_Handler()` breaks TIM1 before spinning. The linker script `STM32G431xx_FLASH.ld` is
+edited too (124 KB `FLASH` + 4 KB `CONFIG` region, `.noinit` section); CubeMX does not overwrite it unless asked.
+
+### Configured at run time by `board/`, not in the `.ioc`
+
+| What | Where | Why |
+| --- | --- | --- |
+| TIM1 CH1–3/CH1N–3N enabled with MOE = 0, CCR4 = ARR − 75, counter started, `DBG_TIM1_STOP` | `board/src/pwm.c` | Outputs actively driven low until armed; ADC trigger point |
+| TIM1 break interrupt (priority 0), armed only after the driver releases nFAULT | `board/src/pwm.c`, `app/src/app.c` | nFAULT is low at power-up until the driver's RESET fault is cleared |
+| OPAMP1–3 enable (factory trim, no self-calibration) | `board/src/analog.c` | `MX_OPAMPx_Init` configures but does not enable |
+| ADC1/ADC2 calibration and enable, injected sequences, VREFINT path, ADC1 regular sequence reduced to one rank (IN6 and VREFINT alternate) | `board/src/analog.c` | The generated code does not calibrate or start the ADCs; the ADC2 injected rank reads VBUS (IN1), so ADC1 no longer converts IN1 |
+| SPI3 enable, CS on PA15 | `board/src/encoder.c` | `MX_SPI3_Init` does not set SPE |
+| FDCAN filter, global reject, RX FIFO 0 interrupt (priority 2) | `board/src/can.c` | |
+| IWDG, SYSCFG_CFGR2 (CLL, SPL), CSS, `DBG_IWDG_STOP`, DWT | `board/src/system.c` | Not CubeMX-managed |
 
 The TIM1 idle levels were already low (`OCIdleState` / `OCNIdleState` = LOW, i.e. `CR2.OISx = OISxN = 0`),
 which is the CubeMX default and therefore not written in the `.ioc`.
+
+## Run-time structure
+
+| Context | NVIC priority | Rate | Work |
+| --- | --- | --- | --- |
+| `TIM1_BRK_TIM15_IRQHandler` | 0 | on nFAULT / system break | Hardware has already cleared MOE; latch `DRIVER_NFAULT` or `SYSTEM` |
+| `ADC1_2_IRQHandler` (control ISR) | 1 | 20 kHz, end of the injected sequence at the PWM peak | Currents + VBUS, encoder SPI frame, `mc_ctrl_fast()`, PWM update |
+| `FDCAN1_IT0_IRQHandler` | 2 | per frame | Decode commands, post requests, send STATE / ACK / INFO |
+| `SysTick_Handler` → `app_tick_1khz()` | 15 | 1 kHz | Temperatures, VREFINT, UV/OT/NTC checks, CAN timeout, watchdog, LED |
+| `app_loop()` | — | free-running | Gate-driver I²C (init, STATUS every 10 ms), flash writes, CLEAR reboot |
+
+Only the control ISR changes the state; everything else posts requests (see `control/include/control/mc_ctrl.h`).
+`control/` is compiled at `-O2` in every env, debug included, so the control ISR stays fast.
+
+**ISR timing.** `ADC1_2_IRQHandler` measures itself with the DWT cycle counter. The worst case since boot is
+reported in CAN `INFO` page 3, byte 4, as a percentage of the 50 µs period. If a new injected sequence finishes
+before the ISR does, the board faults with `ISR_OVERRUN` (16). A static estimate from the release build is about
+3–4 k cycles (≈ 20 µs), including the 3.5 µs encoder SPI frame. Measure it at bring-up.
+
+**Fail-safe paths.**
+
+- **`app_fault_trip(code)`**, callable from any context:
+  1. Latches the first fault (atomic, first wins).
+  2. Sets TIM1 `EGR.BG` (a software break) and clears MOE. With OSSI = 1, CCxE = CCxNE = 1 and OIS = 0, all six
+     gate inputs are driven low (RM0440 Table 282). Never `CCR = 0`.
+  3. Saves the code in `.noinit` RAM.
+- **Second layer.** On entering FAULT, the main loop unlocks the gate driver (`LOCK = 0xF0`) on its next pass,
+  not at the next poll. While unlocked, the driver forces every gate output low (DS13630 Table 23). STATUS is read
+  every 20 ms; if the driver has reset itself (back to locked), it is unlocked again.
+- **Over-voltage exception.** If VBUS stays above 65 V for 1 ms in FAULT, the control ISR switches all low sides on.
+  The main loop re-locks the driver and clears its faults so the short can take effect. Both are undone below 60 V.
+- **Hardware break.** nFAULT → `TIM1_BKIN` clears MOE without the CPU. CPU lockup, SRAM parity and HSE clock
+  failure reach the same break through `SYSCFG_CFGR2` and CSS. Flash double-ECC errors raise an NMI instead.
+  Once the driver is configured, nFAULT low latches FAULT in every state, IDLE included: a VM sag that trips the
+  driver's UVLO while idle also needs a CLEAR. This is deliberate. Only the I²C STATUS poll treats a bad
+  STATUS in IDLE as "not ready" and retries the init every 500 ms. A VDS fault clears itself in the driver
+  160 µs after all inputs go low (t<sub>FAULT,reset</sub>, DS13630 §5.5.1), so `VDS_P` is rarely seen in STATUS
+  after a trip. The TIM1 `BIF` flag and the `DRIVER_NFAULT` code are what record it.
+- **HardFault and unexpected NMI.** Gates off, code saved, `NVIC_SystemReset()`. The board comes back up in FAULT.
+  A watchdog reset also boots into FAULT (`WATCHDOG`, 13), or into the fault saved before it.
+- **Watchdog.** The IWDG times out after 5 ms. The 1 kHz tick kicks it only if the control ISR has run at least
+  10 times since the last tick and the main loop has come round within 200 ms. It is stretched to 1 s around flash
+  erase and program, which stall the CPU for about 20 ms.
+- **CLEAR.** Forgets the saved fault and reboots. It is refused while ARMED, DAMPING or CALIBRATING, and in FAULT while the
+  over-voltage phase short is on, because the gates are off for the whole boot. A broadcast CLEAR therefore restarts
+  only boards that are idle or faulted. Every fault is also saved to `.noinit`, so NRST or a soft reset comes back up in
+  FAULT.
+
+**Status LED (PD2).**
+
+| Pattern | Meaning |
+| --- | --- |
+| Short flash every second | IDLE, ready |
+| Double flash every second | IDLE, not configured or not calibrated |
+| On | ARMED |
+| 4 Hz blink | DAMPING |
+| 10 Hz blink | CALIBRATING |
+| N flashes, pause, repeat | FAULT, N = fault code (table in [`docs/can_protocol.md`](../../docs/can_protocol.md#fault-codes)) |
+
+**Bench supply below 30 V.** VBUS undervoltage (30 V) faults an armed board, and ENABLE is refused below it. For
+low-voltage bring-up, build with an override, for example `build_flags = -DMC_VBUS_UV_V=10.0f` in a local env.
+Every voltage and temperature limit in `control/include/control/mc_faults.h` can be overridden the same way; the
+motor current limits cannot.
 
 ## Building
 
@@ -108,6 +193,10 @@ pio test -e native -f test_foc_math   # run one test folder
 pio test -e native -v                 # also print each test's output
 ```
 
+- Test folders: `test_can_protocol`, `test_gate_driver` (fake STSPIN32G4 register file), `test_encoder`,
+  `test_faults` (thresholds, I²t, NTC, latch, phase short), `test_state_machine` (supervisor + whole control
+  core with a simulated R-L motor), `test_config_store` (CRC, page alternation, power cuts, ECC), `test_foc_math`,
+  `test_calibration` (simulated motor), `test_control_version`.
 - Each folder under `test/` is its own test program. Name it `test_<module>/` and put a `test_main.c` in it
   with Unity's `setUp()` / `tearDown()`, one `test_<module>_<behaviour>()` function per case, and a `main()`
   that runs them between `UNITY_BEGIN()` and `UNITY_END()`. `test/test_control_version/` is the template.

@@ -55,7 +55,8 @@ typedef struct
 zc_ack_t mc_sup_check_enable(zc_state_t state, const mc_conditions_t *c);
 zc_ack_t mc_sup_check_calibrate(zc_state_t state, const mc_conditions_t *c);
 zc_ack_t mc_sup_check_zero(zc_state_t state, const mc_conditions_t *c);
-zc_ack_t mc_sup_check_clear(zc_state_t state);
+/** CLEAR reboots: refused in ARMED, DAMPING, CALIBRATING and during the phase short. */
+zc_ack_t mc_sup_check_clear(zc_state_t state, bool phase_short);
 zc_ack_t mc_sup_check_config(zc_state_t state);
 
 typedef struct

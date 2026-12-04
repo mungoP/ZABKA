@@ -59,9 +59,12 @@ static void test_state_machine_other_checks(void)
     TEST_ASSERT_EQUAL_INT(ZC_ACK_OK, mc_sup_check_zero(ZC_STATE_IDLE, &c));
     c.encoder_ok = false;
     TEST_ASSERT_EQUAL_INT(ZC_ACK_SENSOR_NOT_READY, mc_sup_check_zero(ZC_STATE_IDLE, &c));
-    TEST_ASSERT_EQUAL_INT(ZC_ACK_BAD_STATE, mc_sup_check_clear(ZC_STATE_ARMED));
-    TEST_ASSERT_EQUAL_INT(ZC_ACK_OK, mc_sup_check_clear(ZC_STATE_FAULT));
-    TEST_ASSERT_EQUAL_INT(ZC_ACK_OK, mc_sup_check_clear(ZC_STATE_DAMPING));
+    TEST_ASSERT_EQUAL_INT(ZC_ACK_BAD_STATE, mc_sup_check_clear(ZC_STATE_ARMED, false));
+    TEST_ASSERT_EQUAL_INT(ZC_ACK_BAD_STATE, mc_sup_check_clear(ZC_STATE_DAMPING, false));
+    TEST_ASSERT_EQUAL_INT(ZC_ACK_BAD_STATE, mc_sup_check_clear(ZC_STATE_CALIBRATING, false));
+    TEST_ASSERT_EQUAL_INT(ZC_ACK_OK, mc_sup_check_clear(ZC_STATE_FAULT, false));
+    TEST_ASSERT_EQUAL_INT(ZC_ACK_BAD_STATE, mc_sup_check_clear(ZC_STATE_FAULT, true));
+    TEST_ASSERT_EQUAL_INT(ZC_ACK_OK, mc_sup_check_clear(ZC_STATE_IDLE, false));
     TEST_ASSERT_EQUAL_INT(ZC_ACK_OK, mc_sup_check_config(ZC_STATE_IDLE));
     TEST_ASSERT_EQUAL_INT(ZC_ACK_BAD_STATE, mc_sup_check_config(ZC_STATE_DAMPING));
     TEST_ASSERT_EQUAL_INT(ZC_ACK_FAULT, mc_sup_check_config(ZC_STATE_FAULT));

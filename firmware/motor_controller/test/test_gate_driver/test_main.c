@@ -20,6 +20,7 @@ typedef struct
     bool uvlo;          /* live */
     bool nack;          /* bus dead (no VM) */
     int fail_after;     /* NACK every transfer after this many (-1 = never) */
+    int nack_at;        /* NACK this one transfer only (0 = never) */
     int transfers;
 
     /* Write log. */
@@ -65,6 +66,10 @@ static bool bus_alive(void)
 {
     fk.transfers++;
     if (fk.nack)
+    {
+        return false;
+    }
+    if (fk.transfers == fk.nack_at)
     {
         return false;
     }
@@ -255,12 +260,29 @@ static void test_gate_driver_init_bus_dies_midway_leaves_unlocked_attempt(void)
     TEST_ASSERT_FALSE(fk.outputs_enabled); /* still unlocked: outputs forced low */
 }
 
+/* A single NACK on any transfer of the sequence, including those after the
+ * relock, must end unlocked (outputs forced low) and report an error. */
+static void test_gate_driver_init_single_nack_ends_unlocked(void)
+{
+    TEST_ASSERT_EQUAL_INT(STSPIN_OK, stspin_init(&bus, NULL));
+    const int total = fk.transfers;
+    TEST_ASSERT_GREATER_THAN_INT(12, total);
+    for (int n = 1; n <= total; n++)
+    {
+        fake_power_up();
+        fk.nack_at = n;
+        TEST_ASSERT_NOT_EQUAL_INT(STSPIN_OK, stspin_init(&bus, NULL));
+        TEST_ASSERT_FALSE_MESSAGE(fk.outputs_enabled, "outputs enabled after a failed init");
+    }
+}
+
 static void test_gate_driver_init_reports_active_fault(void)
 {
     fk.uvlo = true; /* VCC not up yet */
     uint8_t status = 0;
     TEST_ASSERT_EQUAL_INT(STSPIN_ERR_FAULT_ACTIVE, stspin_init(&bus, &status));
     TEST_ASSERT_BITS_HIGH(STSPIN_STATUS_VCC_UVLO, status);
+    TEST_ASSERT_FALSE(fk.outputs_enabled); /* left unlocked */
     fk.uvlo = false;
     TEST_ASSERT_EQUAL_INT(STSPIN_OK, stspin_init(&bus, &status));
 }
@@ -311,6 +333,7 @@ int main(void)
     RUN_TEST(test_gate_driver_init_restores_registers_after_mcu_only_reset);
     RUN_TEST(test_gate_driver_init_no_vm_reports_bus_error);
     RUN_TEST(test_gate_driver_init_bus_dies_midway_leaves_unlocked_attempt);
+    RUN_TEST(test_gate_driver_init_single_nack_ends_unlocked);
     RUN_TEST(test_gate_driver_init_reports_active_fault);
     RUN_TEST(test_gate_driver_force_low_then_relock);
     RUN_TEST(test_gate_driver_clear_latched_vds);

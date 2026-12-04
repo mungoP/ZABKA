@@ -118,15 +118,20 @@ stspin_result_t stspin_init(const stspin_bus_t *bus, uint8_t *status_out)
     /* 6-7. Clear the latched power-up RESET (and any VDS) fault, then expect
      *      STATUS == LOCK only. */
     err = stspin_clear_faults(bus, &status);
-    if (status_out != NULL)
-    {
-        *status_out = status;
-    }
     if (err == STSPIN_OK && !stspin_status_healthy(status))
     {
         err = STSPIN_ERR_RELOCK;
     }
-    return err;
+    if (err == STSPIN_OK)
+    {
+        if (status_out != NULL)
+        {
+            *status_out = status;
+        }
+        return STSPIN_OK;
+    }
+    /* A fault is still active (THSD, UVLO) or the bus failed: fall through to
+     * the unlock so the driver forces its outputs low, as documented. */
 
 fail:
     /* Best effort: leave the driver unlocked so its outputs stay forced low. */

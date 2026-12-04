@@ -176,6 +176,8 @@ void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
+  TIM1->EGR = TIM_EGR_BG;      /* software break: all gate inputs low */
+  TIM1->BDTR &= ~TIM_BDTR_MOE; /* (RM0440 Section 29.6.6 / 29.6.20) */
   __disable_irq();
   while (1)
   {

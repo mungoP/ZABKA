@@ -87,10 +87,17 @@ zc_ack_t mc_sup_check_zero(zc_state_t state, const mc_conditions_t *c)
     return c->encoder_ok ? ZC_ACK_OK : ZC_ACK_SENSOR_NOT_READY;
 }
 
-zc_ack_t mc_sup_check_clear(zc_state_t state)
+zc_ack_t mc_sup_check_clear(zc_state_t state, bool phase_short)
 {
-    /* Rebooting an armed board would drop the joint without warning. */
-    return state == ZC_STATE_ARMED ? ZC_ACK_BAD_STATE : ZC_ACK_OK;
+    /* CLEAR reboots, and the gates are off for the whole boot. Refuse it while
+     * the power stage holds the joint (ARMED, DAMPING, CALIBRATING), and in
+     * FAULT while the over-voltage phase short is on. A broadcast CLEAR
+     * therefore only restarts boards that are idle or faulted. */
+    if (state == ZC_STATE_ARMED || state == ZC_STATE_DAMPING || state == ZC_STATE_CALIBRATING || phase_short)
+    {
+        return ZC_ACK_BAD_STATE;
+    }
+    return ZC_ACK_OK;
 }
 
 zc_ack_t mc_sup_check_config(zc_state_t state)
