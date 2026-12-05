@@ -179,6 +179,7 @@ pio run                  # debug build (-O0 -g3), the default
 pio run -e release       # size-optimised build (-Os)
 pio run -t upload        # flash over ST-Link (SWD)
 pio run -e blinky -t upload  # bring-up image: gates held low, LED blinks, nothing else
+pio run -e FOC-test -t upload  # FOC test: no encoder or CAN needed, scripted motion (see below)
 pio debug                # GDB session over ST-Link
 pio run -t compiledb     # write compile_commands.json for clangd
 ```
@@ -186,6 +187,25 @@ pio run -t compiledb     # write compile_commands.json for clangd
 The output is `.pio/build/debug/firmware.elf`, with `firmware.bin` and `firmware.map` next to it.
 `.clangd` reads `compile_commands.json` in this folder. clangd also needs `--query-driver=**/arm-none-eabi-gcc`
 in your editor's clangd arguments so it can find the toolchain's system headers.
+
+## FOC test without encoder or CAN (`env:FOC-test`)
+
+The full motor firmware with three `board/` files swapped for test doubles in `board/foc_test/`
+(`app/`, `control/` and every fault check are the real ones):
+
+| Real file | Replaced by | Does |
+| --- | --- | --- |
+| `board/src/can.c` | `can_script.c` | Plays ZERO, ENABLE and 200 Hz COMMAND frames into the app (Kp = Kd = 0, 6 A feed-forward) |
+| `board/src/encoder.c` | `encoder_virtual.c` | Answers like a healthy AS5047P, with an angle that follows the script's speed |
+| `board/src/flash_config.c` | `flash_config_preset.c` | RAM config: node 1, 170KV, gear 1, 14 pole pairs, R 0.12 Ω, L 40 µH. Real config flash untouched |
+
+The current loop holds 6 A on the virtual angle, so the field turns and the rotor follows it like a
+stepper (open-loop I/f). After the boot flashes it waits 5 s, then runs about 20 s: ramp to 200 rpm at the
+motor (10 rpm after the 20:1 cycloid), hold, ramp down, the same in reverse. Then it stops commanding (the
+50 ms timeout takes it to DAMPING) and 1 s later reboots into IDLE, PWM off, and stays there. Power-cycle,
+press reset or reflash to run it again. Edit `PROFILE` and `TEST_CURRENT_A` in `can_script.c` to change it.
+Progress is in `g_foc_test` (read it over SWD). **Never use this image on an actuator in service: it
+ignores the real encoder.**
 
 ## Host tests
 

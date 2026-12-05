@@ -6,16 +6,22 @@
  *        app's replies (ACK, STATE) to follow progress.
  *
  * Sequence: wait 5 s -> ZERO -> ENABLE -> COMMAND at 200 Hz through PROFILE
- * -> stop sending, so the app's own 50 ms timeout takes the board to DAMPING
- * (current-controlled, about 0 A here). Re-run with NRST or a power cycle.
+ * (about 20 s) -> stop sending, so the app's own 50 ms timeout takes the board
+ * to DAMPING -> 1 s later, gates off and a soft reboot into IDLE (PWM off, no
+ * current). A .noinit marker keeps the script from running again after that
+ * reboot; a power cycle, NRST or a new flash runs it again.
  *
  * Each COMMAND: Kp = Kd = 0, t_ff = TEST_CURRENT_A * Kt (170KV, gear 1), so the
- * current loop holds about 2 A on the virtual angle and the rotor follows it.
+ * current loop holds TEST_CURRENT_A on the virtual angle and the rotor follows
+ * it. Speeds ramp, because an open-loop rotor loses sync on a speed step.
+ * The motor sits in the 20:1 cycloid: 200 rpm at the motor = 10 rpm output.
  */
 #include <stddef.h>
 #include <string.h>
 
 #include "board/can.h"
+#include "board/pwm.h"
+#include "board/system.h"
 #include "foc_test.h"
 #include "main.h"
 #include "zabka/can_protocol.h"
@@ -25,34 +31,31 @@
 #define MAX_ATTEMPTS     40U   /* 10 s of retries per step */
 #define COMMAND_PERIOD_MS 5U   /* 200 Hz, as the bridge; timeout is 50 ms */
 
-#define TEST_CURRENT_A 2.0f
+#define TEST_CURRENT_A 6.0f /* below I_CONT_A (8 A, 170KV): no I2t build-up */
+#define DAMPING_HOLD_MS 1000U
 #define KT_170KV       0.049f /* N*m/A, control/src/mc_faults.c (8.27 / KV) */
 #define GEAR_RATIO     1.0f   /* flash_config_preset.c */
 
 #define RPM_TO_RAD_S 0.104719755f
-#define SLOW (1.0f * RPM_TO_RAD_S)  /* 1 rpm */
-#define FAST (10.0f * RPM_TO_RAD_S) /* 10 rpm */
+#define FAST (200.0f * RPM_TO_RAD_S) /* motor rpm; 10 rpm at the 20:1 output */
 
 typedef struct
 {
     uint32_t ms;
-    float speed; /* motor side, rad/s */
+    float from; /* motor side, rad/s, at the start of the segment */
+    float to;   /* ... and at its end: linear ramp in between */
 } segment_t;
 
-/* About 92 s. Back-and-forth: 1.5 s at 10 rpm is a quarter turn. */
+/* 19.5 s of motion. */
 static const segment_t PROFILE[] = {
-    {2000U, 0.0f},   /* hold: rotor locks onto the field */
-    {30000U, SLOW},  /* half a turn forward at 1 rpm */
-    {1000U, 0.0f},
-    {6000U, FAST},   /* one turn forward at 10 rpm */
-    {1000U, 0.0f},
-    {6000U, -FAST},  /* one turn back */
-    {1000U, 0.0f},
-    {1500U, FAST},   {1500U, -FAST}, {1500U, FAST}, {1500U, -FAST},
-    {1500U, FAST},   {1500U, -FAST}, {1500U, FAST}, {1500U, -FAST},
-    {1000U, 0.0f},
-    {30000U, -SLOW}, /* half a turn back at 1 rpm: ends where it started */
-    {2000U, 0.0f},
+    {1000U, 0.0f, 0.0f},   /* hold: rotor locks onto the field */
+    {2000U, 0.0f, FAST},   /* ramp up */
+    {6000U, FAST, FAST},   /* 10 rpm at the output, 1 output turn */
+    {2000U, FAST, 0.0f},   /* ramp down */
+    {500U, 0.0f, 0.0f},
+    {2000U, 0.0f, -FAST},  /* reverse */
+    {4000U, -FAST, -FAST},
+    {2000U, -FAST, 0.0f},
 };
 #define PROFILE_LEN (sizeof PROFILE / sizeof PROFILE[0])
 
@@ -63,11 +66,22 @@ static uint32_t s_t_phase;   /* tick when the current phase/segment began */
 static uint32_t s_t_last;    /* tick of the last frame sent */
 static volatile bool s_acked;
 
+/* Survives the soft reboot at the end (startup code does not zero .noinit),
+ * not a power cycle. Cleared at every boot, so only one run is skipped. */
+#define RAN_MAGIC 0x464F4354UL /* "FOCT" */
+static volatile uint32_t s_ran __attribute__((section(".noinit")));
+static bool s_reboot_pending; /* set only when the profile finished this boot */
+
 bool board_can_init(board_can_rx_fn rx)
 {
     s_rx = rx;
     memset((void *)&g_foc_test, 0, sizeof g_foc_test);
     g_foc_test.phase = FOC_TEST_WAIT;
+    if (s_ran == RAN_MAGIC)
+    {
+        g_foc_test.phase = FOC_TEST_DONE; /* rebooted after a run: stay in IDLE */
+    }
+    s_ran = 0U;
     foc_test_set_speed(0.0f);
     s_t_phase = HAL_GetTick();
     return true;
@@ -130,7 +144,7 @@ static void request_until_ok(uint8_t fn, foc_test_phase_t next, uint32_t now)
         if (next == FOC_TEST_RUN)
         {
             g_foc_test.segment = 0U;
-            foc_test_set_speed(PROFILE[0].speed);
+            foc_test_set_speed(PROFILE[0].from);
         }
     }
 }
@@ -188,12 +202,27 @@ void board_can_poll(void)
             if (++g_foc_test.segment >= PROFILE_LEN)
             {
                 stop(FOC_TEST_DONE, now);
+                s_reboot_pending = true;
                 return;
             }
-            foc_test_set_speed(PROFILE[g_foc_test.segment].speed);
+        }
+        {
+            const segment_t *sg = &PROFILE[g_foc_test.segment];
+            const float f = (float)(uint32_t)(now - s_t_phase) / (float)sg->ms;
+            foc_test_set_speed(sg->from + (sg->to - sg->from) * (f > 1.0f ? 1.0f : f));
         }
         break;
-    default: /* DONE, FAILED: send nothing */
+    case FOC_TEST_DONE:
+        /* DAMPING keeps PWM on at ~0 A and only a reboot leaves it: once the
+         * timeout has been seen, gates off and reboot into IDLE. */
+        if (s_reboot_pending && (uint32_t)(now - s_t_phase) >= DAMPING_HOLD_MS)
+        {
+            s_ran = RAN_MAGIC;
+            board_pwm_kill();
+            board_system_reboot();
+        }
+        break;
+    default: /* FAILED: send nothing */
         break;
     }
 }

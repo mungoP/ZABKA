@@ -37,7 +37,7 @@ typedef enum
     FOC_TEST_ZERO = 1,    /**< sending ZERO until ACK OK */
     FOC_TEST_ENABLE = 2,  /**< sending ENABLE until ACK OK */
     FOC_TEST_RUN = 3,     /**< streaming COMMAND through the profile */
-    FOC_TEST_DONE = 4,    /**< commands stopped: the 50 ms timeout took it to DAMPING */
+    FOC_TEST_DONE = 4,    /**< commands stopped -> DAMPING (timeout), then reboot into IDLE */
     FOC_TEST_FAILED = 5,  /**< a step was refused too often, or the board faulted */
 } foc_test_phase_t;
 
