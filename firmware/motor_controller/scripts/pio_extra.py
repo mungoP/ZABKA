@@ -31,5 +31,5 @@ def strict_warnings(env, node):
     return env.Object(node, CCFLAGS=env["CCFLAGS"] + STRICT)
 
 
-for folder in ("board/src", "app/src", "app/blinky"):
+for folder in ("board/src", "board/foc_test", "app/src", "app/blinky"):
     env.AddBuildMiddleware(strict_warnings, "*%s/*" % folder)
