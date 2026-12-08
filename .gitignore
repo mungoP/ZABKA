@@ -42,5 +42,8 @@ managed_components/
 __pycache__/
 .venv/
 
-# Claude research notes and reports (local only)
-claude_research/
+firmware/motor_controller/README.md
+docs/system_architecture.md
+docs/can_protocol.md
+software/policies/v1/README.md
+software/policies/v2/README.md
