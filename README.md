@@ -88,3 +88,7 @@ Each joint has its own motor controller board, built around the STSPIN32G4. The 
 - **Documentation** (`docs/`, READMEs, BOMs): [CC BY-SA 4.0](LICENSES/CC-BY-SA-4.0.txt)
 
 Anyone may use, modify, build and sell the designs, as long as modified versions are released under the same licence. See [`LICENSE`](LICENSE) for details.
+
+## Onshape Link 
+
+https://cad.onshape.com/documents/36b9c1c47c9663627730077e/w/f549ec7524befbafc4d76888/e/eeef4c7501a8bac773f10d7f
