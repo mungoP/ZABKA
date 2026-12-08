@@ -52,6 +52,7 @@ typedef struct
     uint32_t last_ack_result; /**< zc_ack_t */
     uint32_t board_state;     /**< zc_state_t from the last ACK/STATE */
     uint32_t board_fault;     /**< fault code from the last ACK/STATE */
+    uint32_t current_ma;      /**< q-axis (peak phase) current commanded, mA */
 } foc_test_status_t;
 
 extern volatile foc_test_status_t g_foc_test;

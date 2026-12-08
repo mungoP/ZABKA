@@ -11,10 +11,16 @@
  * current). A .noinit marker keeps the script from running again after that
  * reboot; a power cycle, NRST or a new flash runs it again.
  *
- * Each COMMAND: Kp = Kd = 0, t_ff = TEST_CURRENT_A * Kt (170KV, gear 1), so the
- * current loop holds TEST_CURRENT_A on the virtual angle and the rotor follows
- * it. Speeds ramp, because an open-loop rotor loses sync on a speed step.
- * The motor sits in the 20:1 cycloid: 200 rpm at the motor = 10 rpm output.
+ * Each COMMAND: Kp = Kd = 0, t_ff = segment amps * Kt (170KV, gear 1), so the
+ * current loop holds that (peak phase) current on the virtual angle and the
+ * rotor follows it. Speeds ramp, because an open-loop rotor loses sync on a
+ * speed step. The motor sits in the 20:1 cycloid: 200 rpm at the motor =
+ * 10 rpm output.
+ *
+ * Current sweep: at a constant 200 rpm the current steps down from 6 A to 1 A.
+ * Speed does not change (the virtual field sets it); below some current the
+ * rotor can no longer drag the gearbox, falls out of step and buzzes in place.
+ * That threshold estimates the friction torque. Ramps run at 6 A.
  */
 #include <stddef.h>
 #include <string.h>
@@ -31,7 +37,7 @@
 #define MAX_ATTEMPTS     40U   /* 10 s of retries per step */
 #define COMMAND_PERIOD_MS 5U   /* 200 Hz, as the bridge; timeout is 50 ms */
 
-#define TEST_CURRENT_A 6.0f /* below I_CONT_A (8 A, 170KV): no I2t build-up */
+#define RAMP_CURRENT_A 6.0f /* below I_CONT_A (8 A, 170KV): no I2t build-up */
 #define DAMPING_HOLD_MS 1000U
 #define KT_170KV       0.049f /* N*m/A, control/src/mc_faults.c (8.27 / KV) */
 #define GEAR_RATIO     1.0f   /* flash_config_preset.c */
@@ -44,18 +50,21 @@ typedef struct
     uint32_t ms;
     float from; /* motor side, rad/s, at the start of the segment */
     float to;   /* ... and at its end: linear ramp in between */
+    float amps; /* q-axis (peak phase) current held during the segment */
 } segment_t;
 
-/* 19.5 s of motion. */
+/* 22.5 s of motion, forward only. */
 static const segment_t PROFILE[] = {
-    {1000U, 0.0f, 0.0f},   /* hold: rotor locks onto the field */
-    {2000U, 0.0f, FAST},   /* ramp up */
-    {6000U, FAST, FAST},   /* 10 rpm at the output, 1 output turn */
-    {2000U, FAST, 0.0f},   /* ramp down */
-    {500U, 0.0f, 0.0f},
-    {2000U, 0.0f, -FAST},  /* reverse */
-    {4000U, -FAST, -FAST},
-    {2000U, -FAST, 0.0f},
+    {1000U, 0.0f, 0.0f, RAMP_CURRENT_A}, /* hold: rotor locks onto the field */
+    {2000U, 0.0f, FAST, RAMP_CURRENT_A}, /* ramp up */
+    {2500U, FAST, FAST, 6.0f},           /* sweep at 10 rpm output */
+    {2500U, FAST, FAST, 5.0f},
+    {2500U, FAST, FAST, 4.0f},
+    {2500U, FAST, FAST, 3.0f},
+    {2500U, FAST, FAST, 2.0f},
+    {2500U, FAST, FAST, 1.5f},
+    {2500U, FAST, FAST, 1.0f},
+    {2000U, FAST, 0.0f, RAMP_CURRENT_A}, /* ramp down */
 };
 #define PROFILE_LEN (sizeof PROFILE / sizeof PROFILE[0])
 
@@ -149,14 +158,15 @@ static void request_until_ok(uint8_t fn, foc_test_phase_t next, uint32_t now)
     }
 }
 
-static void send_command(void)
+static void send_command(float amps)
 {
+    g_foc_test.current_ma = (uint32_t)(amps * 1000.0f);
     const zc_command_t c = {
         .p_des = 0.0f,
         .v_des = 0.0f,
         .kp = 0.0f,
         .kd = 0.0f,
-        .t_ff = TEST_CURRENT_A * KT_170KV * GEAR_RATIO,
+        .t_ff = amps * KT_170KV * GEAR_RATIO,
     };
     uint8_t d[8];
     zc_pack_command(&c, d);
@@ -194,7 +204,7 @@ void board_can_poll(void)
         if ((uint32_t)(now - s_t_last) >= COMMAND_PERIOD_MS)
         {
             s_t_last = now;
-            send_command();
+            send_command(PROFILE[g_foc_test.segment].amps);
         }
         if ((uint32_t)(now - s_t_phase) >= PROFILE[g_foc_test.segment].ms)
         {
