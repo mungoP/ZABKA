@@ -69,15 +69,18 @@ Each joint has its own motor controller board, built around the STSPIN32G4. The 
 
 ## Status
 
-| Subsystem                     | Status                                                                   |
-| ----------------------------- | ------------------------------------------------------------------------ |
-| Mechanical design             | Done ([Onshape](cad/))                                                   |
-| 3D printing                   | In progress                                                              |
-| Motor controller board        | Ordered from JLCPCB, shipping                                            |
-| Motors, bearings, fasteners   | In hand                                                                  |
-| Control and power electronics | Being purchased ([`electronics_BOM.csv`](docs/BOMs/electronics_BOM.csv)) |
-| Firmware                      | Planned                                                                  |
-| Walking policy                | Planned                                                                  |
+As of December 2026:
+
+| | |
+| --- | --- |
+| Mechanical design | Done ([Onshape](cad/)) |
+| 3D printing | In progress |
+| Motor controller board | Boards arrived, first one powered up and flashed with a test image |
+| Motors, bearings, fasteners | In hand |
+| Control and power electronics | Being bought ([`electronics_BOM.csv`](docs/BOMs/electronics_BOM.csv)) |
+| Motor board firmware | Written and passing host tests, not yet run on a board |
+| ESP32 bridge firmware | Not started |
+| Walking policy | Two versions trained in sim ([`software/policies/`](software/policies/)), not tried on hardware |
 
 ## License
 

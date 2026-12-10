@@ -1,32 +1,34 @@
 # PCB
 
-KiCad 10 project for the ŻABKA motor controller board. One board mounts on the back of each joint motor, 10 in total.
+KiCad 10 project for the motor controller board. There's one on the back of every joint motor, 10 in total.
 
-## Motor controller board
+|  |  |
+| --- | --- |
+| Size | 58 mm round (72.97 × 69.84 mm including the mounting tabs) |
+| Stackup | 4 layers, 1.6 mm, 1 oz outer / 0.5 oz inner, ENIG |
+| Controller | STSPIN32G4 (STM32G431 + three-phase gate driver + buck) |
+| Power stage | 6 × HYG053N10NS1C2 100 V MOSFETs, three 1 mΩ shunts, 36–50.4 V in |
+| Sensing | AS5047P magnetic encoder, bus voltage, board and motor temperature |
+| Interface | CAN (TCAN3414) on two JST-GH connectors, SWD on JST-GH |
 
-|                 |                                                                      |
-| --------------- | -------------------------------------------------------------------- |
-| **Size**        | 58 mm round (72.97 × 69.84 mm overall due to the mounting tabs)      |
-| **Stackup**     | 4 layers, 1.6 mm FR-4, 1 oz outer / 0.5 oz inner copper, ENIG        |
-| **Controller**  | STSPIN32G4 (STM32G431 + three-phase gate driver + buck)              |
-| **Power stage** | 6 × HYG053N10NS1C2 100 V MOSFETs, three 1 mΩ shunts, 36–50.4 V input |
-| **Sensing**     | AS5047P magnetic encoder, bus voltage, board and motor temperature   |
-| **Interface**   | CAN (TCAN3414) on two JST-GH connectors, SWD on JST-GH               |
+The copper is thinner than we'd like for 20+ A phases, but JLC's Economic PCBA doesn't do 2 oz. Keep that in mind before pushing more current through it or narrowing any of the power traces.
 
-The design is explained in [`docs/system_architecture.md`](../docs/system_architecture.md#motor-controller-board), and the CAN wiring and termination in [`docs/can_protocol.md`](../docs/can_protocol.md). The MCU pin map (which STSPIN32G4 pin drives which net) is in [`firmware/motor_controller/README.md`](../firmware/motor_controller/README.md#pin-map).
+The schematic is split into sheets: `power_input`, `half_bridge`, `controller`, `encoder`, `monitoring` and `CAN_bus`. How it fits into the robot is in [`docs/system_architecture.md`](../docs/system_architecture.md#motor-controller-board), and the MCU pin map is in the [firmware README](../firmware/motor_controller/README.md#pin-map).
 
-## Folder layout
+## Ordering and assembly
 
-| Path                                           | Contents                                                                                                                                                                                                                             |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`motor_board/`](motor_board/)                 | KiCad project: `motor_board.kicad_pro`, the top-level schematic and its sheets (`power_input`, `half_bridge`, `controller`, `encoder`, `monitoring`, `CAN_bus`), and the layout `motor_board.kicad_pcb`                              |
-| [`motor_board/JLC_fab/`](motor_board/JLC_fab/) | Files sent to JLCPCB: Gerbers and drill files (`gerbers/` and `motor_board_gerbers.zip`), the assembly BOM (`motor_board_BOM_JLC.csv`), the placement file (`motor_board_CPL_JLC.csv`) and the order settings (`ORDER_SETTINGS.txt`) |
+Everything JLCPCB got is in `motor_board/JLC_fab/`: Gerbers, the BOM and CPL files, and `ORDER_SETTINGS.txt` with what we picked on the order page.
 
-All SMT parts are assembled by JLCPCB (Economic PCBA, top side only). Three through-hole or back-side parts are hand-soldered: C17 (220 µF bulk capacitor), J2 (XT30 power) and J1 (SWD). They are listed in [`docs/BOMs/actuator_BOM.csv`](../docs/BOMs/actuator_BOM.csv).
+JLC assembles all the SMT parts on the top side. You solder three parts yourself: C17 (220 µF bulk cap), J2 (XT30) and J1 (SWD). They're in [`docs/BOMs/actuator_BOM.csv`](../docs/BOMs/actuator_BOM.csv).
+
+## Bring-up so far
+
+First board powered up from the battery on 4 Dec 2026: 3.3 V and the ~8 V gate drive rail both came up fine. It makes a quiet high-pitched whine. That's the STSPIN32G4's buck skipping pulses at light load, and it's harmless. It'll probably keep doing it at idle even with firmware running, because the board doesn't draw enough at 12S to stop it. A bigger or moulded inductor for L1 in a later revision should quieten it.
+
+Flashing: power the board through the XT30 and plug an ST-Link into J1. Pin 1 on J1 is only a 3.3 V sense line, so the ST-Link won't power the board.
 
 ## Libraries
 
-To open the project, install:
+Basic JLC parts come from CDFER's [JLCPCB KiCad Library](https://github.com/CDFER/JLCPCB-Kicad-Library). Install it from KiCad's Plugin and Content Manager. Extended parts were pulled from LCSC with [easyeda2kicad](https://github.com/uPesy/easyeda2kicad.py) and live in [`lib/kicad/`](../lib/kicad/), which the project already points to.
 
-- **Basic parts:** the [JLCPCB KiCad Library](https://github.com/CDFER/JLCPCB-Kicad-Library) by CDFER, from KiCad's Plugin and Content Manager. It provides the symbols, footprints and 3D models for the JLCPCB basic parts (passives, crystal, diodes, inductor).
-- **Extended parts:** imported from LCSC/EasyEDA with the [easyeda2kicad](https://github.com/uPesy/easyeda2kicad.py) CLI tool and stored in this repo under [`lib/kicad/`](../lib/kicad/). That folder holds `zabka.kicad_sym` (symbols), `zabka.pretty/` (footprints) and `zabka.3dshapes/` (3D models). The project's `sym-lib-table` and `fp-lib-table` already point to it, so no setup is needed.
+Be careful with the easyeda2kicad symbols. A lot of them have unnamed pins, so you can't tell which end of a diode is the cathode from the pin numbers. Check polarity against the symbol graphics and the datasheet.
