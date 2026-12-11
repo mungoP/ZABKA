@@ -29,6 +29,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "app/app.h"
+#include "board/led.h"
 
 /* USER CODE END Includes */
 
@@ -103,6 +104,7 @@ int main(void)
   MX_SPI3_Init();
   MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
+  board_led_boot_signature_start(); /* three quick flashes: this image booted */
   app_init();
 
   /* USER CODE END 2 */
@@ -179,9 +181,7 @@ void Error_Handler(void)
   TIM1->EGR = TIM_EGR_BG;      /* software break: all gate inputs low */
   TIM1->BDTR &= ~TIM_BDTR_MOE; /* (RM0440 Section 29.6.6 / 29.6.20) */
   __disable_irq();
-  while (1)
-  {
-  }
+  board_led_panic(); /* 20 Hz flicker forever, so a failed init is not a dark LED */
   /* USER CODE END Error_Handler_Debug */
 }
 #ifdef USE_FULL_ASSERT
