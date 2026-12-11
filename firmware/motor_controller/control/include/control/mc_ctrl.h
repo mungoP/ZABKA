@@ -21,9 +21,13 @@
 #ifndef CONTROL_MC_CTRL_H
 #define CONTROL_MC_CTRL_H
 
+/* stdint.h first, in its own block so clang-format keeps it there: newlib's
+ * stdatomic.h uses int_least8_t etc. without including it. GCC never sees
+ * that header (its own stdatomic.h wins), but clangd does. */
+#include <stdint.h>
+
 #include <stdatomic.h>
 #include <stdbool.h>
-#include <stdint.h>
 
 #include "control/as5047p.h"
 #include "control/mc_calib.h"

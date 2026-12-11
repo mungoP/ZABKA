@@ -41,6 +41,3 @@ managed_components/
 # Python
 __pycache__/
 .venv/
-
-# Claude research notes and reports (local only)
-claude_research/

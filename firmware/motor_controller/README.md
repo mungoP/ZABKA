@@ -1,9 +1,8 @@
 # Motor controller firmware
 
-Firmware for the STSPIN32G4 (STM32G431 + three-phase gate driver) on each motor controller board.
-It is a CubeMX-generated HAL project built with PlatformIO. Our own code lives in three folders next to it.
+Firmware for the STSPIN32G4 on each motor board. It's a CubeMX HAL project built with PlatformIO, with our own code in `control/`, `board/` and `app/`.
 
-## Folder overview
+Where it's at (Dec 2026): the full firmware builds and the host tests pass, but so far only a blinky image has run on a real board. The control ISR time is still an estimate (about 20 µs of the 50 µs period), and measuring it is the first bring-up job.
 
 ```
 motor_controller/
@@ -91,65 +90,18 @@ edited too (124 KB `FLASH` + 4 KB `CONFIG` region, `.noinit` section); CubeMX do
 
 | What | Where | Why |
 | --- | --- | --- |
-| TIM1 CH1–3/CH1N–3N enabled with MOE = 0, CCR4 = ARR − 75, counter started, `DBG_TIM1_STOP` | `board/src/pwm.c` | Outputs actively driven low until armed; ADC trigger point |
-| TIM1 break interrupt (priority 0), armed only after the driver releases nFAULT | `board/src/pwm.c`, `app/src/app.c` | nFAULT is low at power-up until the driver's RESET fault is cleared |
-| OPAMP1–3 enable (factory trim, no self-calibration) | `board/src/analog.c` | `MX_OPAMPx_Init` configures but does not enable |
-| ADC1/ADC2 calibration and enable, injected sequences, VREFINT path, ADC1 regular sequence reduced to one rank (IN6 and VREFINT alternate) | `board/src/analog.c` | The generated code does not calibrate or start the ADCs; the ADC2 injected rank reads VBUS (IN1), so ADC1 no longer converts IN1 |
-| SPI3 enable, CS on PA15 | `board/src/encoder.c` | `MX_SPI3_Init` does not set SPE |
-| FDCAN filter, global reject, RX FIFO 0 interrupt (priority 2) | `board/src/can.c` | |
-| IWDG, SYSCFG_CFGR2 (CLL, SPL), CSS, `DBG_IWDG_STOP`, DWT | `board/src/system.c` | Not CubeMX-managed |
+| PE14 (READY) pull-up | `gpio.c` | READY is open-drain and the board has no external pull-up |
+| TIM1 OSSI = 1, OSSR = 1 | `tim.c` | After a break the timer drives all six gate inputs low instead of letting them float (RM0440 Table 282) |
+| TIM1 TRGO2 = OC4REF | `tim.c` | The generated mode fired on both edges, so the ADC triggered twice per PWM period |
+| FDCAN1 timing: prescaler 2, seg1 67, seg2 17, SJW 17 | `fdcan.c` | The generated timing was 3.5 Mbit/s. This gives 1 Mbit/s at 85 MHz, sampling at 80 % |
+| FDCAN1 auto-retransmission on | `fdcan.c` | Replies lose arbitration to commands on purpose, and one-shot mode would drop them |
+| FDCAN1 one standard filter | `fdcan.c` | `board/src/can.c` needs it |
 
-The TIM1 idle levels were already low (`OCIdleState` / `OCNIdleState` = LOW, i.e. `CR2.OISx = OISxN = 0`),
-which is the CubeMX default and therefore not written in the `.ioc`.
+The `USER CODE` blocks in `main.c` and `stm32g4xx_it.c` (calls into `app_*`) survive regeneration. So does the linker script, which has a 4 KB `CONFIG` region and a `.noinit` section. CubeMX also writes CMake files every time; they're unused and gitignored.
 
-## Run-time structure
+A fair amount is set up at run time in `board/` rather than in the `.ioc`: PWM outputs, the TIM1 break interrupt, the op-amps, ADC calibration, SPI3, the CAN filter, the IWDG and the clock security system. CubeMX doesn't know about any of that, so don't go looking for it in the `.ioc`.
 
-| Context | NVIC priority | Rate | Work |
-| --- | --- | --- | --- |
-| `TIM1_BRK_TIM15_IRQHandler` | 0 | on nFAULT / system break | Hardware has already cleared MOE; latch `DRIVER_NFAULT` or `SYSTEM` |
-| `ADC1_2_IRQHandler` (control ISR) | 1 | 20 kHz, end of the injected sequence at the PWM peak | Currents + VBUS, encoder SPI frame, `mc_ctrl_fast()`, PWM update |
-| `FDCAN1_IT0_IRQHandler` | 2 | per frame | Decode commands, post requests, send STATE / ACK / INFO |
-| `SysTick_Handler` → `app_tick_1khz()` | 15 | 1 kHz | Temperatures, VREFINT, UV/OT/NTC checks, CAN timeout, watchdog, LED |
-| `app_loop()` | — | free-running | Gate-driver I²C (init, STATUS every 10 ms), flash writes, CLEAR reboot |
-
-Only the control ISR changes the state; everything else posts requests (see `control/include/control/mc_ctrl.h`).
-`control/` is compiled at `-O2` in every env, debug included, so the control ISR stays fast.
-
-**ISR timing.** `ADC1_2_IRQHandler` measures itself with the DWT cycle counter. The worst case since boot is
-reported in CAN `INFO` page 3, byte 4, as a percentage of the 50 µs period. If a new injected sequence finishes
-before the ISR does, the board faults with `ISR_OVERRUN` (16). A static estimate from the release build is about
-3–4 k cycles (≈ 20 µs), including the 3.5 µs encoder SPI frame. Measure it at bring-up.
-
-**Fail-safe paths.**
-
-- **`app_fault_trip(code)`**, callable from any context:
-  1. Latches the first fault (atomic, first wins).
-  2. Sets TIM1 `EGR.BG` (a software break) and clears MOE. With OSSI = 1, CCxE = CCxNE = 1 and OIS = 0, all six
-     gate inputs are driven low (RM0440 Table 282). Never `CCR = 0`.
-  3. Saves the code in `.noinit` RAM.
-- **Second layer.** On entering FAULT, the main loop unlocks the gate driver (`LOCK = 0xF0`) on its next pass,
-  not at the next poll. While unlocked, the driver forces every gate output low (DS13630 Table 23). STATUS is read
-  every 20 ms; if the driver has reset itself (back to locked), it is unlocked again.
-- **Over-voltage exception.** If VBUS stays above 65 V for 1 ms in FAULT, the control ISR switches all low sides on.
-  The main loop re-locks the driver and clears its faults so the short can take effect. Both are undone below 60 V.
-- **Hardware break.** nFAULT → `TIM1_BKIN` clears MOE without the CPU. CPU lockup, SRAM parity and HSE clock
-  failure reach the same break through `SYSCFG_CFGR2` and CSS. Flash double-ECC errors raise an NMI instead.
-  Once the driver is configured, nFAULT low latches FAULT in every state, IDLE included: a VM sag that trips the
-  driver's UVLO while idle also needs a CLEAR. This is deliberate. Only the I²C STATUS poll treats a bad
-  STATUS in IDLE as "not ready" and retries the init every 500 ms. A VDS fault clears itself in the driver
-  160 µs after all inputs go low (t<sub>FAULT,reset</sub>, DS13630 §5.5.1), so `VDS_P` is rarely seen in STATUS
-  after a trip. The TIM1 `BIF` flag and the `DRIVER_NFAULT` code are what record it.
-- **HardFault and unexpected NMI.** Gates off, code saved, `NVIC_SystemReset()`. The board comes back up in FAULT.
-  A watchdog reset also boots into FAULT (`WATCHDOG`, 13), or into the fault saved before it.
-- **Watchdog.** The IWDG times out after 5 ms. The 1 kHz tick kicks it only if the control ISR has run at least
-  10 times since the last tick and the main loop has come round within 200 ms. It is stretched to 1 s around flash
-  erase and program, which stall the CPU for about 20 ms.
-- **CLEAR.** Forgets the saved fault and reboots. It is refused while ARMED, DAMPING or CALIBRATING, and in FAULT while the
-  over-voltage phase short is on, because the gates are off for the whole boot. A broadcast CLEAR therefore restarts
-  only boards that are idle or faulted. Every fault is also saved to `.noinit`, so NRST or a soft reset comes back up in
-  FAULT.
-
-**Status LED (PD2).**
+## Layout
 
 | Pattern | Meaning |
 | --- | --- |
@@ -162,290 +114,144 @@ before the ISR does, the board faults with `ISR_OVERRUN` (16). A static estimate
 | 4 Hz blink | DAMPING |
 | 10 Hz blink | CALIBRATING |
 | N flashes, pause, repeat | FAULT, N = fault code (table in [`docs/can_protocol.md`](../../docs/can_protocol.md#fault-codes)) |
+- `Core/`, `Drivers/`: generated by CubeMX, see above.
+- `control/`: FOC maths, PI loops, encoder and PLL, the gate-driver register map, flash config, calibration, faults and the state machine. It's plain C and is built as its own PlatformIO library without the HAL include paths, so a HAL `#include` fails to compile. That's what lets it run as host tests.
+- `board/`: thin wrappers, one per peripheral. It's the only code that touches hardware.
+- `app/`: ties `board/` and `control/` together and decides what runs in which interrupt.
+- `test/`: host unit tests for `control/`.
 
-**Bench supply below 30 V.** VBUS undervoltage (30 V) faults an armed board, and ENABLE is refused below it. For
-low-voltage bring-up, build with an override, for example `build_flags = -DMC_VBUS_UV_V=10.0f` in a local env.
-Every voltage and temperature limit in `control/include/control/mc_faults.h` can be overridden the same way; the
-motor current limits cannot.
+The CAN frame format lives in `../common/include/zabka/can_protocol.h` so the ESP32 bridge can use the same header.
 
-## Building
+## Building and testing
 
-Needs only [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/index.html)
-(`brew install platformio`, or the VS Code extension). The first build downloads the pinned Arm GCC
-toolchain and the ST platform by itself. Run these from this folder:
+You only need PlatformIO Core (`brew install platformio`). The first build downloads the toolchain.
 
 ```sh
-pio run                  # debug build (-O0 -g3), the default
-pio run -e release       # size-optimised build (-Os)
-pio run -t upload        # flash over ST-Link (SWD)
-pio run -e blinky -t upload  # bring-up image: gates held low, LED blinks, nothing else
-pio run -e FOC-test -t upload  # FOC test: no encoder or CAN needed, scripted motion (see below)
-pio debug                # GDB session over ST-Link
-pio run -t compiledb     # write compile_commands.json for clangd
+pio run                  # debug build
+pio run -e release       # -Os
+pio run -t upload        # flash over ST-Link
+pio run -t compiledb     # compile_commands.json for clangd
+pio test -e native       # host tests
+pio test -e native -f test_foc_math -v   # one test folder, with output
 ```
 
-The output is `.pio/build/debug/firmware.elf`, with `firmware.bin` and `firmware.map` next to it.
-`.clangd` reads `compile_commands.json` in this folder. clangd also needs `--query-driver=**/arm-none-eabi-gcc`
-in your editor's clangd arguments so it can find the toolchain's system headers.
+Always pass `-e native` to `pio test`. The firmware envs ignore tests, so a bare `pio test` does nothing useful. The native build runs with ASan and UBSan, so an out-of-bounds access in `control/` aborts the test with a file and line. Switching between `pio test` and `pio run` forces one full rebuild; that's normal.
 
-## FOC test without encoder or CAN (`env:FOC-test`)
+For clangd, add `--query-driver=**/arm-none-eabi-gcc` to your editor's clangd arguments, or it won't find the toolchain headers.
 
-The full motor firmware with three `board/` files swapped for test doubles in `board/foc_test/`
-(`app/`, `control/` and every fault check are the real ones):
+To add a test, copy `test/test_control_version/`. Tests only link `control/`, so anything hardware-shaped needs a fake in the test folder (see the fake I²C register file in `test_gate_driver`).
 
-| Real file | Replaced by | Does |
+## Bench supply below 30 V
+
+The undervoltage limit is 30 V. Below it, ENABLE is refused and an armed board faults. For bring-up on a lab supply, override it in a local env:
+
+```ini
+build_flags = -DMC_VBUS_UV_V=10.0f
+```
+
+The other voltage and temperature limits in `control/include/control/mc_faults.h` can be overridden the same way. The motor current limits can't.
+
+## What runs where
+
+| Context | Priority | Rate | Does |
+| --- | --- | --- | --- |
+| TIM1 break | 0 | on nFAULT | Hardware has already cut the gates; this just latches the fault |
+| ADC1_2 (control ISR) | 1 | 20 kHz | Currents, VBUS, encoder, FOC, PWM update |
+| FDCAN1 RX | 2 | per frame | Decode commands, send STATE / ACK / INFO |
+| SysTick → `app_tick_1khz()` | 15 | 1 kHz | Temperatures, CAN timeout, watchdog, LED |
+| `app_loop()` | — | free-running | Gate-driver I²C, flash writes |
+
+Only the control ISR changes the state; everything else posts requests to it. `control/` is always built at `-O2`, debug included, so the ISR stays fast. It times itself with the DWT counter and reports the worst case in CAN `INFO` page 3. If it ever overruns, the board faults with code 16.
+
+## How it shuts down
+
+This is the part that matters most, so in order:
+
+1. Any fault calls `app_fault_trip()`. It latches the first fault code, fires a software break on TIM1 (MOE cleared, all six gate inputs driven low, never by setting CCR = 0) and saves the code in `.noinit` RAM so it survives a reset.
+2. The gate driver backs that up. In FAULT the main loop unlocks the driver, and an unlocked STSPIN32G4 forces every gate low by itself. If the driver resets and re-locks, it gets unlocked again.
+3. nFAULT goes straight to TIM1's break input, so a VDS short or driver overtemperature cuts the gates without the CPU. CPU lockup and HSE failure hit the same break. Once the driver is configured, nFAULT latches a fault even in IDLE. A VM sag that trips the driver's UVLO while idle therefore needs a CLEAR, which is on purpose.
+4. The watchdog times out after 5 ms. It's only kicked if the control ISR ran at least 10 times since the last tick and the main loop came round within 200 ms. It's stretched to 1 s around flash writes. A watchdog reset or HardFault boots straight back into FAULT.
+5. CLEAR just reboots the board. It's refused while ARMED, DAMPING or CALIBRATING.
+
+The exception to "gates off" is regen. A coasting motor can pump the bus up, so if VBUS stays above 65 V for 1 ms in FAULT, the board turns all the low sides on to short the phases. It undoes that below 60 V. The STSPIN32G4's VM is only rated to 75 V.
+
+One gotcha when debugging: a VDS fault clears itself inside the driver about 160 µs after the inputs go low, so you'll rarely see `VDS_P` in STATUS after a trip. Look at the TIM1 `BIF` flag and the `DRIVER_NFAULT` fault code instead.
+
+## Status LED (PD2)
+
+| Pattern | Meaning |
+| --- | --- |
+| Short flash every second | IDLE, ready |
+| Double flash every second | IDLE, needs CONFIG or calibration |
+| On | ARMED |
+| 4 Hz | DAMPING |
+| 10 Hz | CALIBRATING |
+| N flashes, pause | FAULT code N (see [`can_protocol.md`](../../docs/can_protocol.md#fault-codes)) |
+
+## Setting up a new board
+
+A blank board answers on CAN ID 15, assumes the 170KV motor (the lower current limits), a 20:1 gearbox and no motor thermistor, and refuses to arm until it's configured, calibrated and zeroed.
+
+1. Configure. With only this board on the bus, send `CONFIG` to `0x07F`: node ID 1–14, variant (0 = 170KV, 1 = 240KV), gear ratio × 100, and the motor-NTC flag. Only set that flag if a thermistor is actually glued to the windings and wired to J3. The board saves this to flash and answers from its new ID. Changing the variant wipes the calibration.
+2. Calibrate. VM on, joint free to move about 10° at the output. Send `CALIBRATE` with byte 0 = `0xCA`. It takes about 8 s. It measures phase R from two d-axis current points (which cancels the dead-time error) and L from a ±0.5 V step. Then it turns the field 4 electrical turns forward, back and forward again to find the pole pairs (must be 14), the encoder direction and the encoder offset. The result comes back in `INFO` page 1. Check R against the motor table below: line-to-line is 2 × phase R.
+3. Zero, every power-up. The encoder is single-turn on the motor side of a 20:1 gearbox, so the joint angle is lost on every power cycle. Put the robot in a known pose and send `ZERO` to each board with that joint's angle (DLC 4, float) or DLC 0 for 0 rad. Then `ENABLE`.
+
+Positive joint motion is whichever way the rotor turns when the field steps U → V → W. If a joint's sign doesn't match the robot model, fix it in the bridge, not here.
+
+The config lives in the last two flash pages (62 and 63) and alternates between them with a sequence number and CRC. A power cut mid-write only loses the new copy. Flash is only written in IDLE because erasing stalls the CPU for about 20 ms.
+
+## Motors and limits
+
+Five joints use the 170KV MAD 5008 and five use the 240KV. The variant only changes the current limits and Kt.
+
+Fair warning on the motor numbers: MAD publish very little. Pole pairs (14) and the 150 °C magnet rating come from their product page. The resistances (240 mΩ and 154 mΩ line-to-line) came from search snippets, and a reseller lists 104 mΩ for the 240KV. The 240KV current rating is just the 170KV's scaled by KV. Calibration measures R anyway, so trust that over this table.
+
+| | 170KV | 240KV |
 | --- | --- | --- |
-| `board/src/can.c` | `can_script.c` | Plays ZERO, ENABLE and 200 Hz COMMAND frames into the app (Kp = Kd = 0, 6 A feed-forward) |
-| `board/src/encoder.c` | `encoder_virtual.c` | Answers like a healthy AS5047P, with an angle that follows the script's speed |
-| `board/src/flash_config.c` | `flash_config_preset.c` | RAM config: node 1, 170KV, gear 1, 14 pole pairs, R 0.12 Ω, L 40 µH. Real config flash untouched |
+| Kt (8.27 / KV, estimate) | 0.049 N·m/A | 0.034 N·m/A |
+| `I_CONT_A` (continuous) | 8 A | 11 A |
+| `I_LIMIT_A` (command clamp) | 20 A | 27 A |
+| `I2T_LIMIT` (about 2 s at the clamp) | 672 A²·s | 1216 A²·s |
+| `I_TRIP_A` (instant fault) | 25 A | 34 A |
 
-The current loop holds 6 A on the virtual angle, so the field turns and the rotor follows it like a
-stepper (open-loop I/f). After the boot flashes it waits 5 s, then runs about 20 s: ramp to 200 rpm at the
-motor (10 rpm after the 20:1 cycloid), hold, ramp down, the same in reverse. Then it stops commanding (the
-50 ms timeout takes it to DAMPING) and 1 s later reboots into IDLE, PWM off, and stays there. Power-cycle,
-press reset or reflash to run it again. Edit `PROFILE` and `TEST_CURRENT_A` in `can_script.c` to change it.
-Progress is in `g_foc_test` (read it over SWD). **Never use this image on an actuator in service: it
-ignores the real encoder.**
+MAD's 13 A "180 s" rating assumes propeller airflow, and a leg joint gets none, so continuous current is set to about 60 % of it. The sense chain is 1 mΩ × a gain of about 33, which gives ±49 A full scale. The gate driver's own VDS protection trips somewhere around 50–90 A depending on FET temperature, so it protects the FETs, not the motor.
 
-## Host tests
+Voltage and temperature limits:
 
-`control/` is unit-tested on this computer, with no board, by the `native` env in `platformio.ini`. It compiles
-`control/` and `test/` with the host compiler (Apple clang on macOS) and runs them with
-[Unity](https://github.com/ThrowTheSwitch/Unity), which PlatformIO downloads on the first run.
-
-```sh
-pio test -e native                    # build and run every test folder
-pio test -e native -f test_foc_math   # run one test folder
-pio test -e native -v                 # also print each test's output
-```
-
-- Test folders: `test_can_protocol`, `test_gate_driver` (fake STSPIN32G4 register file), `test_encoder`,
-  `test_faults` (thresholds, I²t, NTC, latch, phase short), `test_state_machine` (supervisor + whole control
-  core with a simulated R-L motor), `test_config_store` (CRC, page alternation, power cuts, ECC), `test_foc_math`,
-  `test_calibration` (simulated motor), `test_control_version`.
-- Each folder under `test/` is its own test program. Name it `test_<module>/` and put a `test_main.c` in it
-  with Unity's `setUp()` / `tearDown()`, one `test_<module>_<behaviour>()` function per case, and a `main()`
-  that runs them between `UNITY_BEGIN()` and `UNITY_END()`. `test/test_control_version/` is the template.
-- Tests only link `control/`. CubeMX, HAL, `board/` and `app/` never build on the host, so a test that needs
-  hardware behaviour uses a fake written in the test folder (for example a fake I2C register file).
-- The native build uses `-Werror` plus AddressSanitizer and UndefinedBehaviorSanitizer. An out-of-bounds
-  access, signed overflow or bad shift in `control/` aborts the test, and `-v` shows the file and line.
-- The firmware envs set `test_ignore = *`, so a bare `pio test` doesn't try to flash tests over ST-Link.
-  Always pass `-e native`.
-- clangd: `.clangd` adds Unity's headers for files under `test/`. They are found once `pio test -e native`
-  has run once.
-- Switching between `pio test` and `pio run` changes PlatformIO's project checksum, so the next firmware
-  build starts from a clean `.pio/build/`. This is expected and costs one full rebuild.
+- VBUS: regen cut-back above 53 V, fault above 58 V, and the 30 V undervoltage fault while armed. Low-battery cut-off is the ESP32's job, per cell.
+- FET thermistor (TH1): derate at 80 °C, fault at 100 °C. The board reads well below the junction temperature.
+- Motor thermistor, if fitted: derate at 80 °C, fault at 100 °C. That leaves margin below the 150 °C magnets, because the sensor reads the windings and not the magnets.
+- VBUS is measured against the 3.3 V rail, which can be anywhere from 3.1 to 3.5 V. The firmware corrects it with VREFINT, or it could read 6 % off. The thermistors are ratiometric, so they don't care.
 
 ## Pin map
 
-The pin-to-peripheral assignment comes from `motor_controller.ioc`. Net names come from the KiCad schematic
-(`pcb/motor_board/`). Pins marked *internal* are bonded inside the STSPIN32G4 package between the MCU die and
-the gate driver, so they never reach the PCB.
+From `motor_controller.ioc`, with net names from the KiCad schematic.
 
-### External (on the PCB)
+| Pin | Function | Net | Notes |
+| --- | --- | --- | --- |
+| PA0 | ADC1_IN1 | `VBUS_SENSE` | 75k / 3k divider |
+| PC0 | ADC1_IN6 | `MOTOR_TEMP` | J3 |
+| PA4 | ADC2_IN17 | `MOSFET_TEMP` | TH1 |
+| PA1 / PA3 / PA2 | OPAMP1 + / − / out | `OPP1` `OPN1` `OPO1` | Phase U shunt |
+| PA7 / PA5 / PA6 | OPAMP2 + / − / out | `OPP2` `OPN2` `OPO2` | Phase V shunt |
+| PB0 / PB2 / PB1 | OPAMP3 + / − / out | `OPP3` `OPN3` `OPO3` | Phase W shunt |
+| PA15 | GPIO out | `ENC_CS` | AS5047P CS, software NSS |
+| PB3 / PB4 / PB5 | SPI3 SCK / MISO / MOSI | `ENC_*` | AS5047P |
+| PA11 / PA12 | FDCAN1 RX / TX | `CAN_RX` `CAN_TX` | TCAN3414 |
+| PD2 | GPIO out | `STATUS_LED` | |
+| PA13 / PA14 / PG10 | SWDIO / SWCLK / NRST | | J1 |
+| PB8 | BOOT0 | `BOOT0` | Pulled down by R2 |
+| PF0 / PF1 | HSE | `OSC_IN` `OSC_OUT` | 25 MHz crystal |
+| PA10 | GPIO out, low | not connected | Held low so the UCPD dead-battery pull-down on PB4 stays off. Without this the encoder MISO line gets pulled down |
 
-| Pin  | Peripheral / mode        | Net           | Purpose                                                         |
-| ---- | ------------------------ | ------------- | --------------------------------------------------------------- |
-| PA0  | ADC1_IN1                 | `VBUS_SENSE`  | Bus voltage through divider                                     |
-| PC0  | ADC1_IN6                 | `MOTOR_TEMP`  | Motor thermistor (connector J3)                                 |
-| PA4  | ADC2_IN17                | `MOSFET_TEMP` | Power stage thermistor TH1                                      |
-| PA1  | OPAMP1_VINP              | `OPP1`        | Phase U shunt amp, + input                                      |
-| PA3  | OPAMP1_VINM              | `OPN1`        | Phase U shunt amp, − input                                      |
-| PA2  | OPAMP1_VOUT              | `OPO1`        | Phase U shunt amp output                                        |
-| PA7  | OPAMP2_VINP              | `OPP2`        | Phase V shunt amp, + input                                      |
-| PA5  | OPAMP2_VINM              | `OPN2`        | Phase V shunt amp, − input                                      |
-| PA6  | OPAMP2_VOUT              | `OPO2`        | Phase V shunt amp output                                        |
-| PB0  | OPAMP3_VINP              | `OPP3`        | Phase W shunt amp, + input                                      |
-| PB2  | OPAMP3_VINM              | `OPN3`        | Phase W shunt amp, − input                                      |
-| PB1  | OPAMP3_VOUT              | `OPO3`        | Phase W shunt amp output                                        |
-| PA15 | GPIO out (pull-up, high) | `ENC_CS`      | AS5047P chip select (software NSS, idle high)                   |
-| PB3  | SPI3_SCK                 | `ENC_SCK`     | AS5047P clock                                                   |
-| PB4  | SPI3_MISO                | `ENC_MISO`    | AS5047P data out                                                |
-| PB5  | SPI3_MOSI                | `ENC_MOSI`    | AS5047P data in                                                 |
-| PA11 | FDCAN1_RX                | `CAN_RX`      | TCAN3414 RXD                                                    |
-| PA12 | FDCAN1_TX                | `CAN_TX`      | TCAN3414 TXD                                                    |
-| PD2  | GPIO out                 | `STATUS_LED`  | Status LED (heartbeat)                                          |
-| PA13 | SWDIO                    | `SWDIO`       | Debug (J1)                                                      |
-| PA14 | SWCLK                    | `SWCLK`       | Debug (J1)                                                      |
-| PG10 | NRST                     | `NRST`        | Reset (J1)                                                      |
-| PB8  | BOOT0                    | `BOOT0`       | Boot mode strap                                                 |
-| PF0  | RCC_OSC_IN               | `OSC_IN`      | 25 MHz HSE crystal                                              |
-| PF1  | RCC_OSC_OUT              | `OSC_OUT`     | 25 MHz HSE crystal                                              |
-| PA10 | GPIO out (pull-down, low) | not connected | Held low so the UCPD dead-battery pull-down on PB4 stays off    |
+These pins are bonded inside the package between the MCU die and the gate driver, so you won't find them on the PCB:
 
-Not connected on the board: PA8, PA9, PB6, PB7, PB9, PB10, PC1–PC5, PC13–PC15.
-
-### Internal (MCU ↔ gate driver, inside the package)
-
-| Pin  | Peripheral / mode | Driver signal | Purpose                                           |
-| ---- | ----------------- | ------------- | ------------------------------------------------- |
-| PE9  | TIM1_CH1          | INHU          | Phase U high-side PWM                             |
-| PE8  | TIM1_CH1N         | INLU          | Phase U low-side PWM                              |
-| PE11 | TIM1_CH2          | INHV          | Phase V high-side PWM                             |
-| PE10 | TIM1_CH2N         | INLV          | Phase V low-side PWM                              |
-| PE13 | TIM1_CH3          | INHW          | Phase W high-side PWM                             |
-| PE12 | TIM1_CH3N         | INLW          | Phase W low-side PWM                              |
-| PE15 | TIM1_BKIN         | nFAULT        | Driver fault → hardware PWM break                 |
-| PE14 | GPIO in (pull-up) | READY         | Driver ready flag (open-drain, no external pull-up) |
-| PE7  | GPIO out (low)    | WAKE          | Driver wake / standby control                     |
-| PC8  | I2C3_SCL          | SCL           | Driver configuration bus (address 0x47)           |
-| PC9  | I2C3_SDA          | SDA           | Driver configuration bus                          |
-
-The gate driver outputs (GHS1–3, GLS1–3, OUT1–3, BOOT1–3) and the power pins (VM, VCC, REGIN, SW, SCREF) are
-pins of the driver, not of the MCU. See the `controller` sheet in the schematic.
-
-## Board configuration and calibration
-
-Each board keeps one small config record in flash, and copies it to RAM at boot. The CAN messages named
-below are defined in [`docs/can_protocol.md`](../../docs/can_protocol.md).
-
-### Flash layout
-
-The STM32G431 has 128 KB of flash in one bank of 64 × 2 KB pages (RM0440 §5.3.1, Table 28). The last two
-pages are reserved for config and are removed from the linker's `FLASH` region:
-
-| Page | Address | Use |
+| Pin | Function | Driver pin |
 | --- | --- | --- |
-| 0–61 | `0x08000000`–`0x0801EFFF` | Firmware (124 KB) |
-| 62 | `0x0801F000` | Config record, slot A |
-| 63 | `0x0801F800` | Config record, slot B |
-
-A record is 48 bytes:
-
-- Header: magic `ZBKC`, version, size and a sequence number.
-- Config: node ID, motor variant, flags (configured, calibrated, motor NTC fitted), pole pairs, encoder
-  direction, gear ratio, encoder offset, phase R and phase L.
-- Trailer: a CRC-32.
-
-A save always writes the slot that does *not* hold the newest valid record, with the sequence number + 1,
-then reads it back. At boot the newest slot that passes the magic, version, CRC and range checks wins. A
-power cut mid-write can only spoil the slot being written, so the previous record survives. A half-written
-double word that fails ECC raises a flash NMI; the firmware catches that for the config pages and treats the
-slot as invalid. Flash is written only in IDLE, with PWM off, because an erase or program stalls the CPU
-(RM0440 §5.3.5).
-
-A blank board loads defaults:
-
-- unconfigured, answering on setup ID 15
-- 170KV limits (the lower ones)
-- gear ratio 20
-- no motor NTC
-- uncalibrated
-
-### Giving a board its ID and motor variant
-
-1. Put **only this board** on the bus and power it. An unconfigured board answers on ID 15.
-2. Send `CONFIG` to ID `0x07F` with the node ID (1–14), the variant (0 = 170KV, 1 = 240KV), the gear ratio
-   × 100 (2000) and the motor-NTC flag (0 unless a thermistor is glued to the windings and wired to J3).
-3. The board writes flash, sends an `ACK`, then sends `INFO` page 0 from its new ID. To change a setting
-   later, send `CONFIG` to that new ID, again with only that board on the bus.
-
-The variant selects the current limits in the table below. Changing the variant clears the calibration,
-because a different motor needs a new one.
-
-### Calibrating the motor
-
-Calibration needs the board configured, VM on, and the joint free to turn about 10° at the output. It takes
-about 8 s.
-
-1. Send `CALIBRATE` (byte 0 = `0xCA`). The board pre-charges the bootstraps, then:
-   - Holds half and then all of the test current (0.5 × `I_CONT_A`) on the d-axis. Phase
-     **R** = ΔV / ΔI between the two points, which cancels the dead-time error.
-   - Steps the voltage ±0.5 V and measures di/dt to get **L**.
-   - Aligns the rotor, then turns the field 4 electrical turns forward, back and forward again. That gives
-     the **pole pairs** (must be 14), the **encoder direction** and the **encoder offset**. The offset is
-     averaged over both directions so friction lag cancels.
-2. On success the board stores the result in flash and sends `INFO` page 1 (pole pairs, direction, R, L,
-   result code). On failure nothing is stored, and page 1 carries the error code.
-3. Compare the measured R with the table below: line-to-line resistance = 2 × phase R. The current-loop
-   gains come from R and L (1 kHz bandwidth).
-
-An unconfigured or uncalibrated board refuses `ENABLE`.
-
-### Zeroing at every power-up
-
-The joint zero is **not** stored. The AS5047P is single-turn and sits on the motor, behind a 20:1 gearbox, so
-after a power cycle the joint angle is ambiguous across 20 motor turns. At every power-up:
-
-1. Put the robot in a known pose (stand or jig).
-2. Send `ZERO` to each board, with that joint's angle in the pose as a float (DLC 4), or with DLC 0 for 0 rad.
-3. Then `ENABLE`. A board that has not been zeroed since power-up refuses `ENABLE`.
-
-Joint position = encoder direction × (motor position − motor position at ZERO) / gear ratio + the ZERO value.
-Positive joint motion is the direction the rotor turns when the field steps U → V → W. Any per-joint sign
-change to match the robot model belongs in the bridge.
-
-### Stop states
-
-| State | Power stage | Cleared by |
-| --- | --- | --- |
-| IDLE | PWM off (power-up state; config and calibration happen here) | `ENABLE` / `CALIBRATE` |
-| ARMED | Impedance control from `COMMAND` at 200 Hz | `DISABLE`, 50 ms without a `COMMAND`, a fault |
-| DAMPING | Current-controlled, **not** a phase short: Kp = 0, Kd = 1 N·m·s/rad (joint side), current ≤ `I_CONT_A`, every fault check on. If the encoder or current sense fails, the board goes to FAULT | `ENABLE` |
-| FAULT | All six gates off, latched. If VBUS keeps rising above 65 V, all low sides go on until it falls below 60 V | `CLEAR` (reboot) or a power cycle |
-
-## Motors and safety limits
-
-The joints use MAD 5008 EEE V2.0 motors in two windings, 170KV and 240KV. The firmware must know which variant
-a board drives (build flag or CAN config) and pick its column below. On **any** fault the board disables all six
-gate outputs (the motor coasts), latches the fault, and blinks the fault code on the status LED. It only
-re-arms after an explicit CAN clear command (which reboots the board) or a power cycle.
-
-### Motor data
-
-| | 170KV | 240KV | Source / confidence |
-| --- | --- | --- | --- |
-| Pole pairs | 14 | 14 | MAD product page (both variants) |
-| Winding wire rating | 180 °C | 180 °C | MAD product page |
-| Magnet rating | 150 °C | 150 °C | MAD product page. **Lowest limit in the motor** |
-| Built-in thermistor | none listed | none listed | MAD product page. J3 needs one glued to the windings |
-| Resistance (line-to-line, assumed) | 240 mΩ | 154 mΩ (104 mΩ on a reseller page) | MAD per-KV pages via search, not read directly. Measured at calibration and compared |
-| Max current (180 s, on a propeller) | 13 A | not found, ≈18 A scaled by KV | MAD 170KV page via search. 240KV is an estimate |
-| Kt ≈ 8.27 / KV | 0.049 N·m/A | 0.034 N·m/A | Standard estimate, refine on the bench |
-
-The 180 s rating assumes propeller airflow. A leg joint gets none, so continuous current is set to about 60 % of it.
-
-### Current limits (both variants share the same sense chain)
-
-Shunt 1 mΩ × op-amp gain ≈ 33 (49.9 kΩ / 1.5 kΩ) ≈ 33 mV/A, about 41 ADC counts per amp around the 1.65 V mid-point,
-so the ADC range is ±49 A.
-
-| Constant | 170KV | 240KV | Meaning |
-| --- | --- | --- | --- |
-| `I_CONT_A` | 8 A | 11 A | Continuous current. The I²t model cools toward this level |
-| `I_LIMIT_A` | 20 A | 27 A | Clamp on the commanded current (about 1.5 × the 180 s rating) |
-| `I2T_LIMIT` | 672 A²·s | 1216 A²·s | (I_LIMIT² − I_CONT²) × 2 s: about 2 s at the clamp before a fault |
-| `I_TRIP_A` | 25 A | 34 A | Instant fault if any phase exceeds this in the PWM ISR (I_LIMIT + 25 %) |
-| ADC rail fault | < 50 or > 4045 counts | same | Saturated reading means the current can't be measured, so fault |
-
-The gate driver's own VDS short protection (SCREF ≈ 0.43 V from R3/R4, HYG053N10 Rds(on) 4.6–5.3 mΩ at 25 °C)
-trips at roughly 50–90 A depending on FET temperature. It protects the MOSFETs, not the motor.
-
-### Voltage and temperature limits
-
-| Constant | Value | ADC counts | Meaning |
-| --- | --- | --- | --- |
-| VBUS scale | 47.7 counts/V | | R11 75 kΩ / R12 3 kΩ into a 3.3 V ADC. Full scale 85.8 V |
-| `VBUS_REGEN_V` | 53 V | 2530 | Cut back braking torque above a full 12S pack (50.4 V) |
-| `VBUS_OV_V` | 58 V | 2768 | Fault. STSPIN32G4 VM is 75 V max, FETs and bulk capacitor 100 V |
-| `VBUS_UV_V` | 30 V | 1432 | Fault while armed. The battery's own low cut-off is the ESP32's job |
-| `FET_TEMP_WARN` | 80 °C | 598 | Derate. TH1 (10 kΩ NTC, B ≈ 3380 assumed) to GND, 10 kΩ pull-up |
-| `FET_TEMP_TRIP` | 100 °C | 380 | Fault. Board reading lags the 175 °C FET junction |
-| `MOTOR_TEMP_WARN` | 80 °C | 462 | Derate, if a 10 kΩ B3950 NTC is fitted to J3 |
-| `MOTOR_TEMP_TRIP` | 100 °C | 267 | Fault. Leaves margin under the 150 °C magnets, since the sensor reads windings, not magnets |
-| NTC open | | > 4050 | Sensor fault. With no motor NTC fitted, set `MOTOR_NTC_FITTED = 0` and rely on I²t |
-
-Both temperature channels fall as temperature rises (NTC to ground). The VBUS counts assume VDDA = 3.3 V, but
-REG3V3 can be 3.1–3.5 V (DS13630). Correct with VREFINT, or VBUS can read up to ±6 % off. The NTC dividers are
-ratiometric to the same rail, so they are not affected.
-
-### Other faults
-
-| Fault | Trigger |
-| --- | --- |
-| Gate driver (nFAULT → TIM1_BKIN) | VDS short, driver thermal shutdown, VCC UVLO. Hardware break, no CPU needed |
-| Driver STATUS (I2C 0x80, every 10 ms) | VDS_P, THSD or VCC_UVLO set, gate driver unlocked while armed, or 3 failed reads |
-| Encoder | AS5047P error flag or parity error |
-| CAN timeout | No valid command for 50 ms while armed |
-| Watchdog / HardFault / CPU lockup / clock failure | Board reboots straight into the fault state. Lockup and CSS also hit the TIM1 break in hardware |
+| PE9 / PE8 | TIM1 CH1 / CH1N | INHU / INLU |
+| PE11 / PE10 | TIM1 CH2 / CH2N | INHV / INLV |
+| PE13 / PE12 | TIM1 CH3 / CH3N | INHW / INLW |
+| PE15 | TIM1_BKIN | nFAULT |
+| PE14 | GPIO in, pull-up | READY |
+| PE7 | GPIO out | WAKE |
+| PC8 / PC9 | I2C3 SCL / SDA | Driver config, address 0x47 |
