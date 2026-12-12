@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zabka-bridge"
+version = "0.1.0"
+description = "Pi-side client and bench CLI for the ZABKA ESP32-C3 CAN bridge"
+requires-python = ">=3.9"
+dependencies = ["pyserial>=3.5"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+zabka-bridge = "zabka_bridge.cli:main"
+
+[tool.setuptools]
+packages = ["zabka_bridge"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
