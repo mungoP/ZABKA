@@ -79,7 +79,7 @@ As of December 2026:
 | Motors, bearings, fasteners | In hand |
 | Control and power electronics | Being bought ([`electronics_BOM.csv`](docs/BOMs/electronics_BOM.csv)) |
 | Motor board firmware | Written and passing host tests, not yet run on a board |
-| ESP32 bridge firmware | Not started |
+| ESP32 bridge firmware | CAN cycle, Pi link and e-stop written and host-tested, not yet run on hardware. IMU and BMS to do |
 | Walking policy | Two versions trained in sim ([`software/policies/`](software/policies/)), not tried on hardware |
 
 ## License

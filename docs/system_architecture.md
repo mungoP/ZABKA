@@ -29,13 +29,13 @@ The main idea is that only the motor boards have to be hard real-time. The Pi ru
 
 ## ESP32-C3 bridge
 
-Not built yet. This is the plan.
+Firmware is in [`firmware/esp32_bridge/`](../firmware/esp32_bridge/), and the Pi link is specified in [`bridge_protocol.md`](bridge_protocol.md). The CAN cycle, the Pi link, the watchdog and the e-stop are written. The IMU and BMS are next, once the parts arrive.
 
 The obvious alternative is an MCP2515 CAN HAT on the Pi. It only has 2 receive buffers, though, and the 10 replies come back about 120 µs apart, faster than Linux can reliably service the interrupt. The ESP32-C3 has a CAN controller built in (TWAI), gives deterministic timing, and can stop the motors on its own if the Pi crashes. It connects through a Waveshare SN65HVD230 board, and one USB cable to the Pi carries power, serial and reflashing.
 
-Every 5 ms it sends a COMMAND to each motor board and collects the replies, reads the IMU, checks the e-stop and the Pi watchdog, and sends one state packet up to the Pi. It polls the BMS for cell voltages once a second. The serial link uses about 26 % of 921600 baud in the busier (upward) direction, so there's room.
+Every 5 ms it sends a COMMAND to each motor board and collects the replies, reads the IMU, checks the e-stop and the Pi watchdog, and sends one state packet up to the Pi. It polls the BMS for cell voltages once a second. The serial link is the C3's own USB port (USB-Serial-JTAG), which runs at full-speed USB whatever baud rate is set. The 200 Hz state packet is about 28 kB/s, well within what it can carry.
 
-Planned pins:
+Pins:
 
 | Function | Pin | Notes |
 | --- | --- | --- |
@@ -43,6 +43,8 @@ Planned pins:
 | I²C SDA / SCL | GPIO 6 / 7 | LSM6DSV |
 | E-stop | GPIO 3 | NC contact to GND with internal pull-up, so a broken wire also reads as stopped |
 | BMS UART RX / TX | GPIO 1 / 0 | Check the JBD's logic level first. If it isn't 3.3 V, use Bluetooth instead |
+| Status LED | GPIO 8 | The SuperMini's own LED, driven only after boot (GPIO 8 is a strapping pin) |
+| Log console | GPIO 21 / 20 | UART0 TX / RX, 115200 baud. Keeps logs off the USB link |
 
 Stay off GPIO 2, 8 and 9 (strapping), 18 and 19 (USB) and 12–17 (flash on most modules).
 
@@ -108,7 +110,7 @@ Other things worth knowing:
 
 Three layers, from softest to hardest:
 
-1. The e-stop button, a broken e-stop wire, or 50 ms without a packet from the Pi all make the ESP32 broadcast DISABLE. Every board goes into damping: current-controlled, legs sag rather than drop. This latches on the ESP32 until it's reset.
+1. The e-stop button, a broken e-stop wire, or 50 ms without a TARGETS packet from the Pi all make the ESP32 broadcast DISABLE and stop sending COMMANDs. Every board goes into damping: current-controlled, legs sag rather than drop. This latches on the ESP32 until the Pi sends ARM with the e-stop released. The details are in [`bridge_protocol.md`](bridge_protocol.md#bridge-states).
 2. If a motor board hears nothing on CAN for 50 ms, it goes into damping by itself. That covers a dead ESP32.
 3. Anything a board measures going wrong (overcurrent, voltage, temperature, encoder, gate driver, watchdog) turns all six gates off and latches until a CLEAR or power cycle. The details are in [`can_protocol.md`](can_protocol.md#stopping).
 
