@@ -51,7 +51,7 @@ Everything the Pi sends and receives is therefore in the robot model's frame. Th
 **ARM** is refused unless all of these are true:
 - the e-stop reads "run"
 - CAN isn't bus-off
-- no battery cut-off is active
+- no battery cut-off is latched, and the pack isn't already below the cut-off
 - a TARGETS packet arrived in the last 50 ms
 
 The last condition means the Pi must already be streaming before it arms. Otherwise the watchdog would trip at once. A successful ARM clears every latched stop reason.
@@ -73,7 +73,7 @@ The last condition means the Pi must already be streaming before it arms. Otherw
 | 0–3 | Bridge uptime, ms |
 | 4 | Bridge state: 0 BOOT, 1 STOPPED, 2 RUNNING |
 | 5–6 | Latched stop reasons (below) |
-| 7 | Inputs: bit 0 e-stop reads "stop", 1 battery low, 2 IMU fresh, 3 BMS fresh |
+| 7 | Inputs: bit 0 e-stop reads "stop", 1 battery low, 2 IMU fresh, 3 battery fields fresh, 4 battery guard off (bench firmware) |
 | 8, 9 | CAN transmit and receive error counters |
 | 10 | Bus-off count since boot |
 | 11 | CAN frames lost since boot (RX overruns, TX queue full) |
@@ -82,10 +82,12 @@ The last condition means the Pi must already be streaming before it arms. Otherw
 | 24–103 | Ten 8-byte STATE payloads ([`can_protocol.md`](can_protocol.md#command-and-state)), the latest from each slot |
 | 104–115 | Gyro x, y, z, rad/s (float32) |
 | 116–127 | Accelerometer x, y, z, m/s² (float32) |
-| 128–129 | Lowest cell, mV (0 = unknown) |
+| 128–129 | Average cell, mV: pack voltage / 12 (0 = unknown) |
 | 130–131 | Pack voltage, 10 mV (0 = unknown) |
 
-The IMU and battery fields stay zero until those drivers are added (branch `feat/esp32-bridge-sensors`). Their input bits tell you whether they're real.
+Gyro and accel are zero whenever bit 2 is clear, meaning the IMU is missing or its last sample is over 20 ms old. Each sample is read just after a STATE goes out, so it is one cycle (about 5 ms) old when sent. The axes are the robot model's base link.
+
+There's no BMS on the robot. The battery fields come from the pack voltage the motor boards measure (their INFO page 2): the median across boards that reported in the last 2 s. They're zero while bit 3 is clear. The bridge can't see single cells, so the cell field is the pack average.
 
 A STATE packet reports the replies that arrived during the previous 5 ms cycle, so joint data is at most one cycle old when it leaves the bridge.
 
@@ -101,7 +103,7 @@ BOOT ──► STOPPED ◄──────────── e-stop, Pi timeou
           RUNNING
 ```
 
-**RUNNING:** every 5 ms the bridge sends each masked slot its COMMAND, then up to two queued ADMIN frames. It forwards every reply. If no TARGETS packet arrives for 50 ms, it latches STOPPED.
+**RUNNING:** every 5 ms the bridge sends each masked slot its COMMAND, then up to two queued ADMIN frames. Every 50 ms it also sends one QUERY for page 2 to the next board in turn, so each board's pack voltage is at most about 500 ms old. It forwards every reply. If no TARGETS packet arrives for 50 ms, it latches STOPPED.
 
 **STOPPED** is latched, and it does three things at once:
 
@@ -120,8 +122,20 @@ Stop reasons, latched until a successful ARM:
 | 2 | No TARGETS for 50 ms while RUNNING (Pi crashed, USB unplugged) |
 | 3 | STOP packet from the Pi |
 | 4 | CAN bus-off |
-| 5 | A battery cell below the 3.3 V cut-off |
+| 5 | Battery cut-off: average cell below 3.3 V for 3 s (see below). ARM is refused until the bridge reboots |
 | 6 | The last reset was a crash (panic or watchdog), for information |
+
+### Battery guard
+
+With no BMS on the robot, the bridge watches the pack voltage itself:
+- below 3.5 V per cell (42.0 V) for 2 s, it sets input bit 1 (battery low). The Pi should sit the robot down.
+- below 3.3 V per cell (39.6 V) for 3 s, it latches STOPPED with reason 5 and refuses ARM.
+
+Both latch until the bridge reboots, so a pack that recovers a little at rest can't stand the robot back up. The hold times ride out the voltage sag of walking current peaks. ARM is also refused while the pack already reads below the cut-off, so rebooting on a flat pack doesn't buy 3 s of standing.
+
+The guard can only act on readings it gets. If no board has reported VBUS for 2 s, bit 3 clears and nothing can trip. The Pi should treat bit 3 clear while RUNNING as unsafe and sit down.
+
+The `esp32c3_bench` firmware build turns the guard off for bench supplies (36 V is only 3.0 V per cell). It still reports the voltage. It sets input bit 4 in every STATE and announces itself in a LOG at every boot, so the Pi can refuse to walk on it.
 
 If the bridge itself dies, COMMANDs stop and every board drops into DAMPING after 50 ms. That's the motor boards' own safety layer, and it needs nothing from the bridge.
 

@@ -6,7 +6,7 @@ Sits between the Raspberry Pi and the 10 motor boards. The Pi sends joint target
 - The CAN bus is in [`docs/can_protocol.md`](../../docs/can_protocol.md), defined in [`../common/include/zabka/can_protocol.h`](../common/include/zabka/can_protocol.h), the same header the motor boards compile.
 - The Pi side is [`software/bridge/`](../../software/bridge/): a Python client and a bench CLI.
 
-Status: the CAN cycle, the Pi link, the watchdog and the e-stop are written and host-tested, but have **not run on hardware yet**. The IMU (LSM6DSV) and the BMS (JBD) come next; their STATE fields read zero until then.
+Status: the CAN cycle, the Pi link, the watchdog, the e-stop, the IMU (LSM6DSV) and the battery guard are written and host-tested, but have **not run on hardware yet**. There's no BMS on the robot: the battery guard uses the pack voltage the motor boards measure.
 
 ## Building and flashing
 
@@ -14,13 +14,16 @@ ESP-IDF 5.5 through PlatformIO (`espressif32@6.13.0`), no Arduino.
 
 ```sh
 cd firmware/esp32_bridge
-pio run                  # build
+pio run                  # build (robot firmware, battery guard on)
 pio run -t upload        # flash over the C3's USB port
+pio run -e esp32c3_bench -t upload   # bench firmware: battery guard OFF
 pio test -e native       # host unit tests (Unity, ASan/UBSan); no board needed
 pio run -t menuconfig    # browse the IDF config
 ```
 
 The first `pio run` downloads the IDF and the RISC-V toolchain, which takes a few minutes.
+
+**Bench build.** On a bench supply below 42 V the battery guard would trip and refuse ARM (36 V is only 3.0 V per cell). `esp32c3_bench` builds with `-DBR_BATTERY_GUARD=0`. It still reports the voltage. Every STATE carries a "guard off" input bit (`monitor` prints GUARD OFF), and every boot logs "BENCH BUILD: battery guard OFF" to the Pi. **Reflash the default env before the robot runs on its battery.**
 
 The IDF config comes from `sdkconfig.defaults`. PlatformIO writes the full config to `sdkconfig.esp32c3`, which is git-ignored. To change a setting, put it in `sdkconfig.defaults`, then delete `sdkconfig.esp32c3` so it's regenerated.
 
@@ -39,7 +42,8 @@ If an upload can't find the chip (for example, the firmware has crashed in a loo
 | GPIO 8 | On-board LED | Output only after boot (strapping pin) |
 | GPIO 21 / 20 | USB-UART adapter RX / TX | Log console, optional |
 | USB-C | Pi | Power, Pi link and flashing |
-| GPIO 6 / 7, GPIO 1 / 0 | Reserved for the IMU (I²C) and BMS (UART) | Not used yet |
+| GPIO 6 / 7 | LSM6DSV SDA / SCL | I²C, 400 kHz. The breakout needs its own pull-ups: the C3's internal ones are too weak for 400 kHz. SA0 either way (0x6A or 0x6B is found at boot) |
+| GPIO 1 / 0 | Free | Were reserved for a BMS UART, no longer used |
 
 Desolder the 120 Ω terminator on the Waveshare SN65HVD230 board. The bridge sits mid-bus, and the two ankle boards terminate it (see [`docs/can_protocol.md`](../../docs/can_protocol.md#wiring)).
 
@@ -51,15 +55,17 @@ The C3's internal pull-up is weak, about 45 kΩ. If the e-stop lead is long or r
 esp_timer, 5 ms ──► cycle task (prio 20)
                       sample e-stop, CAN counters
                       br_tick(): watchdog, last cycle's replies, frames to send
-                      twai_transmit() x up to 12, no wait
+                      twai_transmit() x up to 13, no wait
                       STATE packet ──► USB, no wait
-                      LED, feed the task watchdog
+                      notify the IMU task, LED, feed the task watchdog
 TWAI RX queue ────► can_rx task (prio 19) ── br_on_can_rx() ── ACK/INFO ──► USB as REPLY
+                                              └─ INFO page 2 (VBUS) ──► battery guard
 TWAI alerts ──────► can_err task (prio 18) ── bus-off: latch STOPPED, recover
 USB RX ───────────► pi_rx task (prio 10) ─── br_on_packet() ── PONG/BRIDGE_ACK ──► USB
+cycle notify ─────► imu task (prio 9) ────── I²C read ── br_set_imu()
 ```
 
-All the decisions are in [`core/`](core/): `bridge.c` (states, watchdog, cycle, ADMIN queue) and `joint_map.c` (slot → node, signs). That code has no IDF in it, so the host tests in [`test/`](test/) run it directly. [`src/`](src/) is the thin IDF layer: drivers, tasks and the one mutex that guards the `bridge_t`.
+All the decisions are in [`core/`](core/): `bridge.c` (states, watchdog, cycle, ADMIN queue), `joint_map.c` (slot → node, signs), `lsm6dsv.c` (IMU registers, scaling, axis map) and `battery.c` (battery guard). That code has no IDF in it, so the host tests in [`test/`](test/) run it directly. [`src/`](src/) is the thin IDF layer: drivers, tasks and the one mutex that guards the `bridge_t`.
 
 Nothing in the cycle task blocks. A full TWAI TX queue or a USB buffer the Pi isn't reading drops the frame and counts it, rather than delaying the next cycle.
 
@@ -73,13 +79,33 @@ The bridge boots STOPPED. While STOPPED it:
 Only ARM from the Pi gets it RUNNING, and ARM is only accepted when all of these hold:
 - the e-stop has read "run" for 20 ms
 - CAN isn't bus-off
+- no battery cut-off is latched, and the pack isn't already below the cut-off
 - a TARGETS packet arrived in the last 50 ms
 
-Any one of these latches STOPPED again: the e-stop (one 5 ms sample is enough), 50 ms without TARGETS, a STOP packet, or CAN bus-off. Queued ENABLE and CALIBRATE frames are thrown away while STOPPED, so nothing queued before a stop can re-arm a board.
+Any one of these latches STOPPED again: the e-stop (one 5 ms sample is enough), 50 ms without TARGETS, a STOP packet, CAN bus-off, or the battery cut-off. Queued ENABLE and CALIBRATE frames are thrown away while STOPPED, so nothing queued before a stop can re-arm a board.
 
 If the bridge itself hangs, COMMANDs stop and every board drops into DAMPING 50 ms later on its own. The task watchdog reboots the bridge after 1 s, and it comes back STOPPED with the "crash" reason set.
 
 Full rules: [`docs/bridge_protocol.md`](../../docs/bridge_protocol.md#bridge-states).
+
+## IMU
+
+The LSM6DSV runs at 480 Hz, ±2000 dps and ±16 g. The gyro is filtered to 94 Hz and the accel to 48 Hz, both below the 100 Hz Nyquist of the Pi's 200 Hz stream. The IMU task reads one sample per cycle, just after the STATE goes out, so the sample is one cycle old when sent. A sample only counts when the chip's data-ready flags say it's new. STATE marks the IMU fresh only if its sample is under 20 ms old. Otherwise the gyro and accel fields are zero.
+
+A missing or failing IMU never stops the bridge. The bridge logs it once, clears the IMU bit in STATE, and retries every second. It also re-checks the control registers every 100 ms, so a chip that reset itself is caught and set up again.
+
+The sensor → robot axis map is `lsm6dsv_body_axes` in [`core/src/lsm6dsv.c`](core/src/lsm6dsv.c). It's a placeholder (identity) until the IMU is mounted; the comment there says how to set and check it.
+
+## Battery guard
+
+There's no BMS on the robot, so the guard works from the pack voltage the motor boards measure. While STOPPED, the boards' VBUS comes from the page-2 broadcast. While RUNNING, the bridge sends one QUERY page 2 per 50 ms to the next board in turn. That's 2 extra frames per 50 ms, nothing for the bus. The guard takes the median of the boards that reported in the last 2 s, so one bad reading can't trip it.
+
+| Average cell (pack / 12) | For | Then |
+| --- | --- | --- |
+| below 3.5 V (42.0 V) | 2 s | Battery-low bit in STATE: the Pi sits the robot down |
+| below 3.3 V (39.6 V) | 3 s | STOPPED with reason "battery", ARM refused |
+
+Both latch until the bridge reboots. If no board has reported VBUS for 2 s, the STATE battery bit clears and nothing can trip, so the Pi should sit down when that happens while RUNNING. The levels and times are the `BR_BATTERY_*` defines in [`core/include/bridge/battery.h`](core/include/bridge/battery.h). The guard sees only the pack average, so charge to about 80 % before walking and keep well clear of the low limit. It's a backstop, not a fuel gauge.
 
 ## Status LED (GPIO 8)
 
@@ -109,3 +135,6 @@ These are assumptions made without hardware:
 - **No dropped STATE replies with 10 boards.** Watch the "lost" counter and the per-slot age in `monitor`. Ages should stay at 0.
 - **USB resets.** Opening the port must not reset the C3. The C3's USB-Serial-JTAG resets the chip on certain DTR/RTS patterns (that's how esptool gets in), so the Python client sets DTR and RTS both deasserted before it opens the port. Check that the uptime in STATE doesn't restart every time the Pi connects.
 - **E-stop latency.** Scope the e-stop pin against CAN TX. DISABLE should go out within one cycle, 5 ms.
+- **IMU axis map.** Set `lsm6dsv_body_axes` for the real mounting. Standing level, the up axis should read about +9.81 m/s² in `monitor`; check the gyro signs against the URDF.
+- **IMU pull-ups and task stack.** Check that the breakout has I²C pull-ups. Read `uxTaskGetStackHighWaterMark` of the `imu` task once (5 KB allocated).
+- **VBUS accuracy.** Compare each board's `vbus:` reading in `monitor` with a multimeter on the pack. The guard trusts those readings.
