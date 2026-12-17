@@ -1,7 +1,8 @@
 /**
  * @file test_main.c
  * @brief Bridge logic (core/): stop latch, ARM rules, Pi watchdog, e-stop
- *        debounce, the CAN cycle, ADMIN queue, reply handling and sign flips.
+ *        debounce, the CAN cycle, ADMIN queue, reply handling, sign flips and
+ *        the IMU fields of STATE.
  */
 #include <math.h>
 #include <string.h>
@@ -537,6 +538,114 @@ static void test_state_payload_fields(void)
     TEST_ASSERT_EQUAL_UINT16(0, zb_get_u16(&g_state[ZB_STATE_OFF_CELL_MIN]));
 }
 
+/* ---- IMU ------------------------------------------------------------------------------- */
+
+static const float k_gyro[3] = {0.5f, -0.25f, 1.0f};
+static const float k_accel[3] = {0.125f, -2.5f, 9.80665f};
+
+static bool imu_ok(void)
+{
+    return (g_state[ZB_STATE_OFF_INPUTS] & ZB_IN_IMU_OK) != 0U;
+}
+
+/* Gyro and accel fields, bytes 104..127, all zero. */
+static void assert_imu_zero(void)
+{
+    const uint8_t zero[24] = {0};
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(zero, &g_state[ZB_STATE_OFF_GYRO], sizeof zero);
+}
+
+static void test_imu_sample_in_state(void)
+{
+    tick();
+    TEST_ASSERT_FALSE(imu_ok()); /* no sample yet */
+    assert_imu_zero();
+
+    br_set_imu(&g_b, k_gyro, k_accel, g_now);
+    advance(ZB_CYCLE_MS);
+    tick();
+    TEST_ASSERT_TRUE(imu_ok());
+    TEST_ASSERT_EQUAL_HEX8(ZB_IN_ESTOP | ZB_IN_IMU_OK, g_state[ZB_STATE_OFF_INPUTS]); /* other bits intact */
+    TEST_ASSERT_EQUAL_UINT(104, ZB_STATE_OFF_GYRO);
+    TEST_ASSERT_EQUAL_UINT(116, ZB_STATE_OFF_ACCEL);
+    for (unsigned i = 0; i < 3U; i++)
+    {
+        TEST_ASSERT_EQUAL_FLOAT(k_gyro[i], zb_get_f32(&g_state[ZB_STATE_OFF_GYRO + 4U * i]));
+        TEST_ASSERT_EQUAL_FLOAT(k_accel[i], zb_get_f32(&g_state[ZB_STATE_OFF_ACCEL + 4U * i]));
+    }
+    /* Little endian float32: gyro z 1.0 = 3F800000h, accel y -2.5 = C0200000h. */
+    const uint8_t one[4] = {0x00, 0x00, 0x80, 0x3F};
+    const uint8_t minus_2_5[4] = {0x00, 0x00, 0x20, 0xC0};
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(one, &g_state[112], 4);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(minus_2_5, &g_state[120], 4);
+    /* The neighbours are untouched: last joint byte, battery fields. */
+    TEST_ASSERT_EQUAL_UINT8(0, g_state[103]);
+    TEST_ASSERT_EQUAL_UINT32(0, zb_get_u32(&g_state[ZB_STATE_OFF_CELL_MIN]));
+}
+
+static void test_imu_stale_sends_zeros(void)
+{
+    br_set_imu(&g_b, k_gyro, k_accel, g_now);
+    advance(BR_IMU_FRESH_MS); /* exactly the limit: still fresh */
+    tick();
+    TEST_ASSERT_TRUE(imu_ok());
+    advance(1);
+    tick();
+    TEST_ASSERT_FALSE(imu_ok());
+    assert_imu_zero(); /* zeros, not the last values */
+
+    /* The next sample brings it back. */
+    br_set_imu(&g_b, k_gyro, k_accel, g_now);
+    tick();
+    TEST_ASSERT_TRUE(imu_ok());
+    TEST_ASSERT_EQUAL_FLOAT(k_accel[2], zb_get_f32(&g_state[ZB_STATE_OFF_ACCEL + 8U]));
+}
+
+static void test_imu_absent_clears_at_once(void)
+{
+    br_set_imu(&g_b, k_gyro, k_accel, g_now);
+    br_set_imu_absent(&g_b);
+    tick();
+    TEST_ASSERT_FALSE(imu_ok());
+    assert_imu_zero();
+}
+
+static void test_imu_freshness_survives_clock_wrap(void)
+{
+    g_now = 0xFFFFFFF8U;
+    br_set_imu(&g_b, k_gyro, k_accel, g_now);
+    advance(15); /* wraps past zero */
+    tick();
+    TEST_ASSERT_TRUE(imu_ok());
+    advance(10); /* 25 ms old */
+    tick();
+    TEST_ASSERT_FALSE(imu_ok());
+}
+
+static void test_imu_stamped_after_tick_clock_is_fresh(void)
+{
+    /* The IMU task stamped its sample 2 ms "after" the tick's clock reading. */
+    br_set_imu(&g_b, k_gyro, k_accel, g_now + 2U);
+    tick();
+    TEST_ASSERT_TRUE(imu_ok());
+}
+
+static void test_imu_never_stops_the_bridge(void)
+{
+    go_running(); /* ARM needs no IMU */
+    br_set_imu(&g_b, k_gyro, k_accel, g_now);
+    br_set_imu_absent(&g_b);
+    for (unsigned i = 0; i < 10U; i++)
+    {
+        advance(ZB_CYCLE_MS);
+        send_targets(0x03FF, &k_hold);
+        TEST_ASSERT_EQUAL_size_t(ZB_JOINTS, tick());
+    }
+    TEST_ASSERT_EQUAL_INT(ZB_STATE_RUNNING, g_b.state);
+    TEST_ASSERT_EQUAL_HEX16(0, g_b.reasons);
+    TEST_ASSERT_FALSE(imu_ok());
+}
+
 static void test_pong(void)
 {
     const zb_packet_t p = pkt(ZB_PKT_PING, 0, NULL, 0);
@@ -649,6 +758,12 @@ int main(void)
     RUN_TEST(test_wrong_dlc_state_ignored);
     RUN_TEST(test_ack_and_info_forwarded);
     RUN_TEST(test_state_payload_fields);
+    RUN_TEST(test_imu_sample_in_state);
+    RUN_TEST(test_imu_stale_sends_zeros);
+    RUN_TEST(test_imu_absent_clears_at_once);
+    RUN_TEST(test_imu_freshness_survives_clock_wrap);
+    RUN_TEST(test_imu_stamped_after_tick_clock_is_fresh);
+    RUN_TEST(test_imu_never_stops_the_bridge);
     RUN_TEST(test_pong);
     RUN_TEST(test_led_patterns);
     RUN_TEST(test_default_map_valid);

@@ -6,9 +6,10 @@
  *   1. samples the e-stop and the CAN error counters,
  *   2. runs br_tick(): Pi watchdog, last cycle's replies, the frames to send,
  *   3. transmits those frames and the STATE packet without blocking,
- *   4. updates the LED and feeds the task watchdog.
- * CAN receive and the Pi link run in their own tasks (can_bus.c, pi_link.c).
- * All of them touch g_bridge only under s_lock.
+ *   4. notifies the IMU task, which reads one sample for the next STATE,
+ *   5. updates the LED and feeds the task watchdog.
+ * CAN receive, the Pi link and the IMU run in their own tasks (can_bus.c,
+ * pi_link.c, imu.c). All of them touch g_bridge only under s_lock.
  *
  * If this task stalls for 1 s the task watchdog panics and reboots the chip
  * (sdkconfig.defaults). Long before that, the boards have stopped hearing
@@ -26,6 +27,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "imu.h"
 #include "io.h"
 #include "pi_link.h"
 
@@ -89,6 +91,7 @@ static void cycle_task(void *arg)
             can_bus_send(&tx[i]);
         }
         pi_link_send(ZB_PKT_STATE, state, ZB_STATE_LEN);
+        imu_kick(); /* a notification only: the I2C read happens in the IMU task */
         io_led(led);
         (void)esp_task_wdt_reset();
     }
@@ -131,6 +134,8 @@ void app_main(void)
     {
         abort();
     }
+    /* No abort here: without the IMU the bridge still runs, with IMU_OK clear. */
+    imu_start();
 
     configASSERT(xTaskCreate(cycle_task, "cycle", 4096, NULL, PRIO_CYCLE, &s_cycle_task) == pdPASS);
     const esp_timer_create_args_t targs = {

@@ -573,6 +573,11 @@ class BridgeState:
     def estop(self) -> bool:
         return bool(self.inputs & IN_ESTOP)
 
+    @property
+    def imu_ok(self) -> bool:
+        """True when gyro and accel hold a fresh sample. When False they are zeros, not data."""
+        return bool(self.inputs & IN_IMU_OK)
+
 
 @dataclass
 class Reply:

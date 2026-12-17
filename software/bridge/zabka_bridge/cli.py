@@ -38,6 +38,17 @@ def is_background(r: zp.Reply) -> bool:
     return r.fn == zp.FN_INFO and r.data[:1] == bytes([zp.PAGE_TELEMETRY])
 
 
+def format_imu(st: zp.BridgeState) -> str:
+    """One monitor line for the IMU: gyro (rad/s), accel (m/s^2) and |accel|,
+    which reads about 9.81 at rest whatever the mounting."""
+    if not st.imu_ok:
+        return "imu: no fresh sample (IMU missing, failed or late)"
+    g = " ".join(f"{v:+7.3f}" for v in st.gyro)
+    a = " ".join(f"{v:+7.2f}" for v in st.accel)
+    norm = sum(v * v for v in st.accel) ** 0.5
+    return f"imu: gyro {g} rad/s  accel {a} m/s^2  |a| {norm:5.2f}"
+
+
 def _print_reply(r: zp.Reply) -> None:
     if not is_background(r):
         print(f"  < {r}")
@@ -87,6 +98,7 @@ def cmd_monitor(br: Bridge, args: argparse.Namespace) -> int:
                 f"can tec/rec={st.tec}/{st.rec} busoff={st.bus_off_count} lost={st.lost} "
                 f"up-gaps={br.state_seq_gaps} bad={br.bad_frames}"
             )
+            print(f"   {format_imu(st)}")
             for slot, (js, age) in enumerate(zip(st.joints, st.age)):
                 if age == 255 and not args.all:
                     continue
@@ -256,7 +268,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("ping", help="bridge version, joint map and state").set_defaults(func=cmd_ping)
 
-    p = sub.add_parser("monitor", help="print bridge state and joint data")
+    p = sub.add_parser("monitor", help="print bridge state, IMU and joint data")
     p.add_argument("--rate", type=float, default=5.0, help="lines per second")
     p.add_argument("--all", action="store_true", help="also show slots that never answered")
     p.add_argument("--replies", action="store_true", help="also print the 20 Hz DISABLE ACKs and telemetry while STOPPED")

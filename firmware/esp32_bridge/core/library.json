@@ -1,7 +1,7 @@
 {
   "name": "bridge_core",
   "version": "0.1.0",
-  "description": "Hardware-free bridge logic: stop latch, Pi watchdog, e-stop debounce, the 200 Hz CAN cycle, packet handling and the joint map. Must not depend on ESP-IDF, so it also builds on the host for unit tests. The ESP-IDF build compiles the same sources through src/CMakeLists.txt.",
+  "description": "Hardware-free bridge logic: stop latch, Pi watchdog, e-stop debounce, the 200 Hz CAN cycle, packet handling, the joint map, and the LSM6DSV IMU's init table and sample decoding. Must not depend on ESP-IDF, so it also builds on the host for unit tests. The ESP-IDF build compiles the same sources through src/CMakeLists.txt.",
   "build": {
     "srcDir": "src",
     "includeDir": "include",

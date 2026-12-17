@@ -160,3 +160,25 @@ def test_cli_parses_and_filters_background_replies():
     telemetry = zp.Reply(zp.can_id(zp.FN_INFO, 1), bytes([zp.PAGE_TELEMETRY]) + bytes(7))
     assert cli.is_background(disable_ack) and cli.is_background(telemetry)
     assert not cli.is_background(enable_ack)
+
+
+def test_cli_formats_imu():
+    from zabka_bridge import cli
+
+    p = bytearray(state_payload())
+    struct.pack_into("<3f", p, 104, 0.5, -0.25, 0.0)
+    struct.pack_into("<3f", p, 116, 0.0, 0.0, 9.80665)
+    p[7] = zp.IN_IMU_OK
+    st = zp.BridgeState.unpack(bytes(p))
+    assert st.imu_ok
+    line = cli.format_imu(st)
+    assert "gyro  +0.500  -0.250  +0.000 rad/s" in line
+    assert "accel   +0.00   +0.00   +9.81 m/s^2" in line
+    assert line.endswith("|a|  9.81")
+
+    # IMU_OK clear: the bridge sends zeros, and the monitor must not show them as data.
+    p[7] = 0
+    stale = zp.BridgeState.unpack(bytes(p))
+    assert not stale.imu_ok
+    assert "no fresh sample" in cli.format_imu(stale)
+    assert "rad/s" not in cli.format_imu(stale)

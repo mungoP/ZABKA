@@ -18,6 +18,9 @@
  *     never transmits a queued ENABLE or CALIBRATE.
  *   - The e-stop input is "stop" until it has read "run" continuously for
  *     BR_ESTOP_RELEASE_MS. A single "stop" sample stops.
+ *
+ * The IMU is reported, never acted on: a missing or stale IMU clears
+ * ZB_IN_IMU_OK and zeroes the IMU fields, and the Pi decides what to do.
  */
 #ifndef BRIDGE_BRIDGE_H
 #define BRIDGE_BRIDGE_H
@@ -39,6 +42,8 @@ extern "C" {
 #define BR_ADMIN_PER_CYCLE   2U  /**< ADMIN frames sent per 5 ms cycle. */
 #define BR_STOPPED_PERIOD_MS 50U /**< DISABLE + QUERY broadcast period while STOPPED. */
 #define BR_ESTOP_RELEASE_MS  20U /**< "run" must hold this long to count as released. */
+/** IMU sample age limit for IMU_OK. A sample is normally one cycle (5 ms) old; this rides out 3 missed reads. */
+#define BR_IMU_FRESH_MS 20U
 /** Most CAN frames one cycle can produce: a COMMAND per joint + ADMIN. */
 #define BR_MAX_TX (ZB_JOINTS + BR_ADMIN_PER_CYCLE)
 
@@ -73,6 +78,12 @@ typedef struct
     bool battery_low;
     bool battery_cutoff;
     br_can_stats_t can;
+
+    /* Latest IMU sample, body frame. */
+    bool imu_seen; /**< false until the first sample, and again once the IMU is lost */
+    uint32_t imu_ms;
+    float gyro[3];  /**< rad/s */
+    float accel[3]; /**< m/s^2 */
 
     /* Targets from the Pi, already in the boards' frame. */
     bool targets_seen;
@@ -113,6 +124,16 @@ void br_set_bus_off(bridge_t *b, bool bus_off);
 void br_set_battery(bridge_t *b, bool low, bool cutoff);
 
 void br_set_can_stats(bridge_t *b, const br_can_stats_t *s);
+
+/**
+ * Store an IMU sample (body frame: gyro rad/s, accel m/s^2) taken at now_ms.
+ * STATE carries it, with ZB_IN_IMU_OK set, while it is at most BR_IMU_FRESH_MS
+ * old.
+ */
+void br_set_imu(bridge_t *b, const float gyro[3], const float accel[3], uint32_t now_ms);
+
+/** The IMU is missing or has failed: clear IMU_OK from the next STATE on. */
+void br_set_imu_absent(bridge_t *b);
 
 /**
  * Handle one packet from the Pi.

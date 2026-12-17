@@ -174,6 +174,7 @@ def test_state_frame_matches_c():
     assert st.state_name == "RUNNING"
     assert st.reason_names == ["boot", "e-stop"]
     assert st.inputs == zp.IN_IMU_OK and not st.estop
+    assert st.imu_ok
     assert (st.tec, st.rec, st.bus_off_count, st.lost) == (1, 2, 3, 4)
     assert st.fresh_mask == 1
     assert st.age == [0] + [255] * 9

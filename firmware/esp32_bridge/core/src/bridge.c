@@ -86,6 +86,32 @@ void br_set_can_stats(bridge_t *b, const br_can_stats_t *s)
     b->can = *s;
 }
 
+void br_set_imu(bridge_t *b, const float gyro[3], const float accel[3], uint32_t now_ms)
+{
+    memcpy(b->gyro, gyro, sizeof b->gyro);
+    memcpy(b->accel, accel, sizeof b->accel);
+    b->imu_ms = now_ms;
+    b->imu_seen = true;
+}
+
+void br_set_imu_absent(bridge_t *b)
+{
+    b->imu_seen = false;
+    memset(b->gyro, 0, sizeof b->gyro);
+    memset(b->accel, 0, sizeof b->accel);
+}
+
+/*
+ * Signed difference, as in targets_fresh(): a sample stamped a moment after
+ * the cycle task read its clock is fresh, and the 49.7-day wrap is handled.
+ * A sample over 24.8 days old would look fresh again, but the IMU task clears
+ * imu_seen long before that when the chip stops answering.
+ */
+static bool imu_fresh(const bridge_t *b, uint32_t now_ms)
+{
+    return b->imu_seen && (int32_t)(now_ms - b->imu_ms) <= (int32_t)BR_IMU_FRESH_MS;
+}
+
 /* ---- Pi packets ------------------------------------------------------------------------ */
 
 static void make_ack(const bridge_t *b, const zb_packet_t *p, zb_result_t r, zb_packet_t *reply)
@@ -315,11 +341,13 @@ static void close_cycle(bridge_t *b)
 
 static void build_state(const bridge_t *b, uint32_t now_ms, uint8_t *s)
 {
+    const bool imu_ok = imu_fresh(b, now_ms);
     memset(s, 0, ZB_STATE_LEN);
     zb_put_u32(&s[ZB_STATE_OFF_TIME], now_ms);
     s[ZB_STATE_OFF_STATE] = (uint8_t)b->state;
     zb_put_u16(&s[ZB_STATE_OFF_REASONS], b->reasons);
-    s[ZB_STATE_OFF_INPUTS] = (uint8_t)((b->estop ? ZB_IN_ESTOP : 0U) | (b->battery_low ? ZB_IN_BATTERY_LOW : 0U));
+    s[ZB_STATE_OFF_INPUTS] = (uint8_t)((b->estop ? ZB_IN_ESTOP : 0U) | (b->battery_low ? ZB_IN_BATTERY_LOW : 0U) |
+                                       (imu_ok ? ZB_IN_IMU_OK : 0U));
     s[ZB_STATE_OFF_TEC] = b->can.tec;
     s[ZB_STATE_OFF_REC] = b->can.rec;
     s[ZB_STATE_OFF_BUS_OFF] = b->can.bus_off;
@@ -327,7 +355,17 @@ static void build_state(const bridge_t *b, uint32_t now_ms, uint8_t *s)
     zb_put_u16(&s[ZB_STATE_OFF_FRESH], b->fresh);
     memcpy(&s[ZB_STATE_OFF_AGE], b->age, ZB_JOINTS);
     memcpy(&s[ZB_STATE_OFF_JOINTS], b->replies, sizeof b->replies);
-    /* IMU and battery fields stay zero until those drivers exist; their ZB_IN_ bits say so. */
+    /* A stale IMU sample goes out as zeros, not its last values, so nothing on
+     * the Pi can mistake it for live data even if it ignores IMU_OK. */
+    if (imu_ok)
+    {
+        for (unsigned i = 0; i < 3U; i++)
+        {
+            zb_put_f32(&s[ZB_STATE_OFF_GYRO + 4U * i], b->gyro[i]);
+            zb_put_f32(&s[ZB_STATE_OFF_ACCEL + 4U * i], b->accel[i]);
+        }
+    }
+    /* Nothing measures the battery yet: its fields stay zero and ZB_IN_BMS_OK clear. */
 }
 
 static void put_frame(br_can_frame_t *f, uint16_t id, uint8_t dlc, const uint8_t *data)
