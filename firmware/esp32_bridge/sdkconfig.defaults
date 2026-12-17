@@ -1,0 +1,25 @@
+# ESP32-C3 SuperMini CAN bridge. Applied on top of IDF defaults when the
+# generated sdkconfig.<env> does not exist yet (delete it to re-apply).
+
+# The SuperMini has 4 MB of flash.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# The USB-Serial-JTAG port carries the binary Pi link (docs/bridge_protocol.md),
+# so the console (ESP_LOG, panic dumps) goes to UART0 on GPIO 21 (TX) / 20 (RX)
+# only, never to USB.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# 1 ms tick so pdMS_TO_TICKS() timeouts are exact.
+CONFIG_FREERTOS_HZ=1000
+
+# Task watchdog on the cycle task: if it stops for 1 s, panic and reboot.
+# The boards have already dropped into DAMPING 50 ms after the last COMMAND.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=1
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
+
+# Keep the TWAI interrupt working while flash is busy (e.g. a log write).
+CONFIG_TWAI_ISR_IN_IRAM=y

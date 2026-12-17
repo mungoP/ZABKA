@@ -8,7 +8,6 @@ flowchart LR
         PI["Raspberry Pi 4<br/>RL policy, 50 Hz"]
         ESP["ESP32-C3 CAN bridge<br/>200 Hz CAN cycle"]
         IMU["LSM6DSV IMU"]
-        BMS["JBD smart BMS"]
         ESTOP["E-stop"]
     end
     subgraph Legs["CAN bus, classic CAN 1 Mbps"]
@@ -17,7 +16,6 @@ flowchart LR
     end
     PI <-- "USB serial" --> ESP
     IMU -- "I²C" --> ESP
-    BMS -- "UART" --> ESP
     ESTOP --> ESP
     ESP <-- "SN65HVD230" --> L
     ESP <-- "SN65HVD230" --> R
@@ -29,20 +27,21 @@ The main idea is that only the motor boards have to be hard real-time. The Pi ru
 
 ## ESP32-C3 bridge
 
-Not built yet. This is the plan.
+Firmware is in [`firmware/esp32_bridge/`](../firmware/esp32_bridge/), and the Pi link is specified in [`bridge_protocol.md`](bridge_protocol.md). The CAN cycle, the Pi link, the watchdog, the e-stop, the IMU and the battery guard are written and host-tested, but have not run on hardware yet.
 
 The obvious alternative is an MCP2515 CAN HAT on the Pi. It only has 2 receive buffers, though, and the 10 replies come back about 120 µs apart, faster than Linux can reliably service the interrupt. The ESP32-C3 has a CAN controller built in (TWAI), gives deterministic timing, and can stop the motors on its own if the Pi crashes. It connects through a Waveshare SN65HVD230 board, and one USB cable to the Pi carries power, serial and reflashing.
 
-Every 5 ms it sends a COMMAND to each motor board and collects the replies, reads the IMU, checks the e-stop and the Pi watchdog, and sends one state packet up to the Pi. It polls the BMS for cell voltages once a second. The serial link uses about 26 % of 921600 baud in the busier (upward) direction, so there's room.
+Every 5 ms it sends a COMMAND to each motor board and collects the replies, reads the IMU, checks the e-stop and the Pi watchdog, and sends one state packet up to the Pi. Every 50 ms it also asks one board for its bus voltage, which is how it watches the battery (see [Power](#power)). The serial link is the C3's own USB port (USB-Serial-JTAG), which runs at full-speed USB whatever baud rate is set. The 200 Hz state packet is about 28 kB/s, well within what it can carry.
 
-Planned pins:
+Pins:
 
 | Function | Pin | Notes |
 | --- | --- | --- |
 | TWAI TX / RX | GPIO 5 / 4 | SN65HVD230 CTX / CRX |
 | I²C SDA / SCL | GPIO 6 / 7 | LSM6DSV |
 | E-stop | GPIO 3 | NC contact to GND with internal pull-up, so a broken wire also reads as stopped |
-| BMS UART RX / TX | GPIO 1 / 0 | Check the JBD's logic level first. If it isn't 3.3 V, use Bluetooth instead |
+| Status LED | GPIO 8 | The SuperMini's own LED, driven only after boot (GPIO 8 is a strapping pin) |
+| Log console | GPIO 21 / 20 | UART0 TX / RX, 115200 baud. Keeps logs off the USB link |
 
 Stay off GPIO 2, 8 and 9 (strapping), 18 and 19 (USB) and 12–17 (flash on most modules).
 
@@ -79,22 +78,22 @@ Firmware is in [`firmware/motor_controller/`](../firmware/motor_controller/).
 The battery is two 6S 4000 mAh packs soldered in series to make 12S (36–50.4 V).
 
 ```text
- Pack A (−) ──┬──────────────────────── BMS B−
-              └──────────────────────── XT90-S (−) ── robot GND bus
+ Pack A (−) ───────────────────────────── XT90-S (−) ── robot GND bus
  Pack A (+) ── series link ── Pack B (−)
- Pack B (+) ──┬── 30 A 58 V ATO fuse ── XT90-S (+) ─┬─ L leg trunk (14 AWG) ── 5 × XT30 taps (16 AWG)
-              │                                     ├─ R leg trunk (14 AWG) ── 5 × XT30 taps (16 AWG)
-              │                                     └─ 3 A 58 V ATO fuse ── DROK buck ── USB-C ── Pi 4 ── USB ── ESP32
-              └──────────────────────── charge jack (+)
- BMS P− ────────────────────────────── charge jack (−)
+ Pack B (+) ──── 30 A 58 V ATO fuse ──── XT90-S (+) ─┬─ L leg trunk (14 AWG) ── 5 × XT30 taps (16 AWG)
+                                                     ├─ R leg trunk (14 AWG) ── 5 × XT30 taps (16 AWG)
+                                                     └─ 3 A 58 V ATO fuse ── DROK buck ── USB-C ── Pi 4 ── USB ── ESP32
 
- Balance: Pack A JST-XH B0..B6 → BMS B0..B6
-          Pack B JST-XH B1..B6 → BMS B7..B12   (Pack B's balance black wire is left unconnected; it duplicates BMS B6)
+ Balance: Pack A and Pack B JST-XH leads, for the separate BMS when charging
 ```
 
-The odd bit is that the BMS only sits in the charge path. The motors bypass it. We did that for two reasons. First, a 20 A BMS would trip on walking current peaks and drop the power mid-step. Second, if the BMS opened while the motors were regenerating, there'd be nowhere for that energy to go, and the bus would shoot up toward the STSPIN32G4's 75 V limit. The BMS still stops charging at full, balances the cells and reports cell voltages.
+The BMS isn't on the robot. It's a separate unit that charges and balances the packs through their balance leads. The current one is too bulky, so it may be swapped for a smaller one that fits the CAD. The motors never went through the BMS anyway. A 20 A BMS would trip on walking current peaks and drop the power mid-step. And if it opened while the motors were regenerating, there'd be nowhere for that energy to go, so the bus would shoot up toward the STSPIN32G4's 75 V limit.
 
-That means over-discharge protection is up to us. The ESP32 reads cell voltages every second. At 3.5 V per cell the robot sits down and raises an alarm, and at 3.3 V the motors are disabled. The motor boards also see the pack voltage as a backup.
+That means over-discharge protection is up to us:
+
+- Charge to about 80 % before a walking session, and stop well before the pack gets low.
+- As a backstop, the ESP32 watches the pack voltage the motor boards measure. At 3.5 V per cell (average) the robot sits down, and at 3.3 V the motors are disabled ([details](bridge_protocol.md#battery-guard)). It only sees the pack average, so it can't catch one weak cell. Use matched packs and check the cell voltages on the BMS when charging.
+- Each motor board's own 30 V undervoltage trip is the last line.
 
 Other things worth knowing:
 
@@ -108,7 +107,7 @@ Other things worth knowing:
 
 Three layers, from softest to hardest:
 
-1. The e-stop button, a broken e-stop wire, or 50 ms without a packet from the Pi all make the ESP32 broadcast DISABLE. Every board goes into damping: current-controlled, legs sag rather than drop. This latches on the ESP32 until it's reset.
+1. The e-stop button, a broken e-stop wire, or 50 ms without a TARGETS packet from the Pi all make the ESP32 broadcast DISABLE and stop sending COMMANDs. Every board goes into damping: current-controlled, legs sag rather than drop. This latches on the ESP32 until the Pi sends ARM with the e-stop released. The details are in [`bridge_protocol.md`](bridge_protocol.md#bridge-states).
 2. If a motor board hears nothing on CAN for 50 ms, it goes into damping by itself. That covers a dead ESP32.
 3. Anything a board measures going wrong (overcurrent, voltage, temperature, encoder, gate driver, watchdog) turns all six gates off and latches until a CLEAR or power cycle. The details are in [`can_protocol.md`](can_protocol.md#stopping).
 

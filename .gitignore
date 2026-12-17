@@ -30,8 +30,10 @@ firmware/motor_controller/CMakeLists.txt
 firmware/motor_controller/CMakePresets.json
 firmware/motor_controller/cmake/
 
-# ESP-IDF
+# ESP-IDF (PlatformIO writes the full config to sdkconfig.<env>; the source
+# of truth is sdkconfig.defaults)
 sdkconfig.old
+firmware/esp32_bridge/sdkconfig.esp32c3*
 managed_components/
 
 # Editors

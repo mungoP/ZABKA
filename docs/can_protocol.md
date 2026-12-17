@@ -1,6 +1,6 @@
 # CAN protocol
 
-One CAN bus, 10 motor boards and the ESP32-C3 bridge. Classic CAN 2.0, 11-bit IDs, 1 Mbps.
+One CAN bus, 10 motor boards and the ESP32-C3 bridge. Classic CAN 2.0, 11-bit IDs, 1 Mbps. The Pi ↔ bridge link is in [`bridge_protocol.md`](bridge_protocol.md).
 
 Not CAN FD, even though the TCAN3414 on the motor boards could do it: the ESP32's TWAI controller treats FD frames as errors.
 
