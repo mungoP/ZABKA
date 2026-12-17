@@ -182,9 +182,27 @@ def test_state_frame_matches_c():
     assert st.joints[1].position == pytest.approx(zp.P_MIN)  # all-zero payload
     assert st.gyro == (0.5, -0.25, 1.0)
     assert st.accel[2] == pytest.approx(9.81, abs=1e-6)
-    assert st.cell_min_mv == 3950 and st.pack_v == pytest.approx(47.40)
+    assert st.cell_mv == 3950 and st.pack_v == pytest.approx(47.40)
+    assert not st.battery_ok and not st.battery_low and not st.battery_cutoff  # the vector sets IMU_OK only
     # And Python builds the identical frame from the same fields.
     assert zp.encode_frame(zp.PKT_STATE, 42, p.payload) == V["STATE"]
+
+
+def test_battery_flags_and_fields():
+    assert (zp.IN_BATTERY_LOW, zp.IN_BATTERY_OK, zp.STOP_BATTERY) == (0x02, 0x08, 0x0020)
+    assert not hasattr(zp, "IN_BMS_OK")
+    assert zp.STOP_REASONS[zp.STOP_BATTERY] == "battery"
+    p = bytearray(zp.STATE_LEN)
+    struct.pack_into("<HH", p, 128, 3458, 4150)
+    p[7] = zp.IN_BATTERY_OK | zp.IN_BATTERY_LOW
+    st = zp.BridgeState.unpack(bytes(p))
+    assert st.battery_ok and st.battery_low and not st.battery_cutoff
+    assert st.cell_mv == 3458 and st.pack_v == pytest.approx(41.50)
+    struct.pack_into("<H", p, 5, zp.STOP_BATTERY)
+    assert zp.BridgeState.unpack(bytes(p)).battery_cutoff
+    assert zp.IN_GUARD_OFF == 0x10 and not st.guard_off
+    p[7] |= zp.IN_GUARD_OFF
+    assert zp.BridgeState.unpack(bytes(p)).guard_off
 
 
 # ---- streaming receiver ---------------------------------------------------------------------

@@ -13,7 +13,9 @@ import glob
 import os
 import struct
 import sys
+import threading
 import time
+from typing import Callable
 
 from . import protocol as zp
 from .client import Bridge, BridgeError
@@ -31,11 +33,76 @@ def default_port() -> str | None:
 
 
 def is_background(r: zp.Reply) -> bool:
-    """The replies a STOPPED bridge triggers every 50 ms on every board: the ACK
-    to its broadcast DISABLE and the INFO page 2 answer to its broadcast QUERY."""
+    """The replies the bridge triggers on its own: the ACK to the broadcast
+    DISABLE and the INFO page 2 answer to the broadcast QUERY (every board,
+    every 50 ms while STOPPED), and the page 2 answers to the battery guard's
+    QUERY (one board every 50 ms while RUNNING)."""
     if r.fn == zp.FN_ACK and r.data[:1] == bytes([zp.FN_DISABLE]):
         return True
     return r.fn == zp.FN_INFO and r.data[:1] == bytes([zp.PAGE_TELEMETRY])
+
+
+class TelemetryTable:
+    """The latest INFO page 2 (VBUS) per node, folded out of the REPLY stream.
+
+    The bridge triggers about 200 of these a second while STOPPED and 20 while
+    RUNNING, far too many to print one line each; the monitor shows this as a
+    single line instead. feed() runs on the client's reader thread.
+    """
+
+    def __init__(self, max_age: float = 2.0) -> None:
+        self.max_age = max_age  # s; matches the bridge's BR_BATTERY_SAMPLE_MAX_AGE_MS
+        self._lock = threading.Lock()
+        self._latest: dict[int, tuple[float, float]] = {}  # node -> (monotonic s, VBUS V)
+
+    def feed(self, r: zp.Reply, now: float | None = None) -> bool:
+        """Record r if it is a page 2 telemetry reply; True if it was."""
+        if r.fn != zp.FN_INFO or len(r.data) < 8 or r.data[0] != zp.PAGE_TELEMETRY:
+            return False
+        vbus = struct.unpack_from("<H", r.data, 1)[0] / 100
+        with self._lock:
+            self._latest[r.node] = (time.monotonic() if now is None else now, vbus)
+        return True
+
+    def vbus(self, now: float | None = None) -> dict[int, float]:
+        """node -> VBUS in V, for nodes heard from in the last max_age s."""
+        t = time.monotonic() if now is None else now
+        with self._lock:
+            return {n: v for n, (ts, v) in self._latest.items() if t - ts <= self.max_age}
+
+    def format(self, now: float | None = None) -> str:
+        v = self.vbus(now)
+        if not v:
+            return "vbus: no telemetry from the boards"
+        return "vbus: " + " ".join(f"{n}:{volts:.2f}" for n, volts in sorted(v.items())) + " V"
+
+
+def format_battery(st: zp.BridgeState) -> str:
+    """One monitor line for the battery guard: pack and average cell voltage
+    (from the motor boards' VBUS) and the latched LOW / CUT-OFF state."""
+    if st.battery_ok:
+        line = f"battery: pack {st.pack_v:5.2f} V  cell {st.cell_mv / 1000:5.3f} V avg"
+    else:
+        line = "battery: no data (no fresh VBUS from the boards)"
+    if st.guard_off:
+        line += "  GUARD OFF (bench build: never walk on the battery)"
+    if st.battery_cutoff:
+        return line + "  CUT-OFF: stopped, ARM refused until the bridge reboots"
+    if st.battery_low:
+        return line + "  LOW: sit down (latched until the bridge reboots)"
+    return line + ("  OK" if st.battery_ok and not st.guard_off else "")
+
+
+def monitor_reply_printer(table: TelemetryTable, show_all: bool) -> Callable[[zp.Reply], None]:
+    """on_reply for monitor: page 2 replies go into the table, and only replies
+    the bridge didn't trigger itself are printed (all of them with show_all)."""
+
+    def on_reply(r: zp.Reply) -> None:
+        table.feed(r)
+        if show_all or not is_background(r):
+            print(f"  < {r}")
+
+    return on_reply
 
 
 def format_imu(st: zp.BridgeState) -> str:
@@ -86,7 +153,8 @@ def cmd_ping(br: Bridge, args: argparse.Namespace) -> int:
 
 
 def cmd_monitor(br: Bridge, args: argparse.Namespace) -> int:
-    br.on_reply = (lambda r: print(f"  < {r}")) if args.replies else _print_reply
+    table = TelemetryTable()
+    br.on_reply = monitor_reply_printer(table, args.replies)
     br.on_log = lambda t: print(f"  log: {t}")
     period = 1.0 / args.rate
     try:
@@ -99,6 +167,8 @@ def cmd_monitor(br: Bridge, args: argparse.Namespace) -> int:
                 f"up-gaps={br.state_seq_gaps} bad={br.bad_frames}"
             )
             print(f"   {format_imu(st)}")
+            print(f"   {format_battery(st)}")
+            print(f"   {table.format()}")
             for slot, (js, age) in enumerate(zip(st.joints, st.age)):
                 if age == 255 and not args.all:
                     continue
@@ -268,10 +338,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("ping", help="bridge version, joint map and state").set_defaults(func=cmd_ping)
 
-    p = sub.add_parser("monitor", help="print bridge state, IMU and joint data")
+    p = sub.add_parser("monitor", help="print bridge state, IMU, battery and joint data")
     p.add_argument("--rate", type=float, default=5.0, help="lines per second")
     p.add_argument("--all", action="store_true", help="also show slots that never answered")
-    p.add_argument("--replies", action="store_true", help="also print the 20 Hz DISABLE ACKs and telemetry while STOPPED")
+    p.add_argument(
+        "--replies",
+        action="store_true",
+        help="print every DISABLE ACK and page 2 telemetry reply (~200/s STOPPED, ~20/s RUNNING) "
+        "instead of folding them into the vbus line",
+    )
     p.set_defaults(func=cmd_monitor)
 
     sub.add_parser("scan", help="QUERY page 0 on every board").set_defaults(func=cmd_scan)

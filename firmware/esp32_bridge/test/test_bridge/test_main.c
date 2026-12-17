@@ -1,8 +1,9 @@
 /**
  * @file test_main.c
  * @brief Bridge logic (core/): stop latch, ARM rules, Pi watchdog, e-stop
- *        debounce, the CAN cycle, ADMIN queue, reply handling, sign flips and
- *        the IMU fields of STATE.
+ *        debounce, the CAN cycle, ADMIN queue, reply handling, sign flips,
+ *        the IMU fields of STATE and the battery guard end to end (the guard
+ *        itself is in test_battery).
  */
 #include <math.h>
 #include <string.h>
@@ -116,6 +117,17 @@ static void go_running(void)
     TEST_ASSERT_EQUAL_INT(ZB_STATE_RUNNING, g_b.state);
 }
 
+/** COMMAND frames in the last tick's output. */
+static unsigned commands(size_t n)
+{
+    unsigned k = 0;
+    for (size_t i = 0; i < n; i++)
+    {
+        k += (ZC_ID_FN(g_tx[i].id) == ZC_FN_COMMAND) ? 1U : 0U;
+    }
+    return k;
+}
+
 static unsigned count_id(size_t n, uint16_t id)
 {
     unsigned k = 0;
@@ -131,7 +143,7 @@ static void state_reply_from(uint8_t node, const zc_state_reply_t *s)
     uint8_t d[8];
     zc_pack_state(s, d);
     zb_packet_t reply;
-    TEST_ASSERT_FALSE(br_on_can_rx(&g_b, ZC_ID(ZC_FN_STATE, node), 8, d, &reply));
+    TEST_ASSERT_FALSE(br_on_can_rx(&g_b, ZC_ID(ZC_FN_STATE, node), 8, d, g_now, &reply));
 }
 
 /* ---- boot and STOPPED ------------------------------------------------------------------ */
@@ -196,7 +208,7 @@ static void test_estop_stops_running_at_once(void)
     go_running();
     advance(ZB_CYCLE_MS);
     send_targets(0x03FF, &k_hold);
-    TEST_ASSERT_EQUAL_size_t(ZB_JOINTS, tick());
+    TEST_ASSERT_EQUAL_UINT(ZB_JOINTS, commands(tick()));
 
     br_estop_sample(&g_b, true, g_now); /* a single sample */
     TEST_ASSERT_EQUAL_INT(ZB_STATE_STOPPED, g_b.state);
@@ -274,11 +286,13 @@ static void test_running_sends_masked_commands(void)
     send_targets((uint16_t)(0x0001 | 0x0002 | 0x0200 | 0xFC00), &c); /* bits above slot 9 ignored */
     TEST_ASSERT_EQUAL_INT(ZB_RESULT_OK, send_arm(ZB_ARM_KEY));
     const size_t n = tick();
-    TEST_ASSERT_EQUAL_size_t(3, n);
+    TEST_ASSERT_EQUAL_size_t(4, n);
     TEST_ASSERT_EQUAL_HEX16(ZC_ID(ZC_FN_COMMAND, 1), g_tx[0].id);
     TEST_ASSERT_EQUAL_HEX16(ZC_ID(ZC_FN_COMMAND, 2), g_tx[1].id);
     TEST_ASSERT_EQUAL_HEX16(ZC_ID(ZC_FN_COMMAND, 10), g_tx[2].id);
     TEST_ASSERT_EQUAL_UINT8(8, g_tx[0].dlc);
+    /* The first RUNNING cycle also asks the first board for VBUS, after the COMMANDs. */
+    TEST_ASSERT_EQUAL_HEX16(ZC_ID(ZC_FN_QUERY, 1), g_tx[3].id);
 
     /* Slot 0 goes out as packed; slot 1 is inverted. */
     zc_command_t got;
@@ -297,7 +311,7 @@ static void test_pi_timeout_latches_stop(void)
     go_running();
     /* Targets 50 ms old are still fine... */
     advance(ZB_PI_TIMEOUT_MS);
-    TEST_ASSERT_EQUAL_size_t(ZB_JOINTS, tick());
+    TEST_ASSERT_EQUAL_UINT(ZB_JOINTS, commands(tick()));
     TEST_ASSERT_EQUAL_INT(ZB_STATE_RUNNING, g_b.state);
     /* ...a cycle later they aren't. */
     advance(ZB_CYCLE_MS);
@@ -320,7 +334,7 @@ static void test_watchdog_survives_clock_wrap(void)
     g_now = 0xFFFFFFF0U;
     go_running();
     advance(30); /* wraps past zero */
-    TEST_ASSERT_EQUAL_size_t(ZB_JOINTS, tick());
+    TEST_ASSERT_EQUAL_UINT(ZB_JOINTS, commands(tick()));
     TEST_ASSERT_EQUAL_INT(ZB_STATE_RUNNING, g_b.state);
     advance(30);
     tick();
@@ -332,7 +346,7 @@ static void test_targets_stamped_after_tick_clock_are_fresh(void)
     go_running();
     /* The Pi task stamped TARGETS 2 ms "after" the tick's clock reading. */
     g_b.targets_ms = g_now + 2U;
-    TEST_ASSERT_EQUAL_size_t(ZB_JOINTS, tick());
+    TEST_ASSERT_EQUAL_UINT(ZB_JOINTS, commands(tick()));
     TEST_ASSERT_EQUAL_INT(ZB_STATE_RUNNING, g_b.state);
 }
 
@@ -492,7 +506,7 @@ static void test_wrong_dlc_state_ignored(void)
 {
     const uint8_t d[8] = {0};
     zb_packet_t reply;
-    TEST_ASSERT_FALSE(br_on_can_rx(&g_b, ZC_ID(ZC_FN_STATE, 1), 6, d, &reply));
+    TEST_ASSERT_FALSE(br_on_can_rx(&g_b, ZC_ID(ZC_FN_STATE, 1), 6, d, g_now, &reply));
     tick();
     TEST_ASSERT_EQUAL_HEX16(0, zb_get_u16(&g_state[ZB_STATE_OFF_FRESH]));
 }
@@ -502,7 +516,7 @@ static void test_ack_and_info_forwarded(void)
     uint8_t d[8];
     zc_pack_ack(ZC_FN_ENABLE, ZC_ACK_NOT_ZEROED, ZC_STATE_IDLE, 0, d);
     zb_packet_t reply;
-    TEST_ASSERT_TRUE(br_on_can_rx(&g_b, ZC_ID(ZC_FN_ACK, 7), 8, d, &reply));
+    TEST_ASSERT_TRUE(br_on_can_rx(&g_b, ZC_ID(ZC_FN_ACK, 7), 8, d, g_now, &reply));
     TEST_ASSERT_EQUAL_UINT8(ZB_PKT_REPLY, reply.type);
     TEST_ASSERT_EQUAL_UINT8(ZB_REPLY_LEN, reply.len);
     TEST_ASSERT_EQUAL_HEX16(ZC_ID(ZC_FN_ACK, 7), zb_get_u16(reply.payload));
@@ -510,12 +524,12 @@ static void test_ack_and_info_forwarded(void)
     TEST_ASSERT_EQUAL_HEX8_ARRAY(d, &reply.payload[3], 8);
 
     const uint8_t info[3] = {ZC_PAGE_IDENTITY, 15, 0};
-    TEST_ASSERT_TRUE(br_on_can_rx(&g_b, ZC_ID(ZC_FN_INFO, 15), 3, info, &reply));
+    TEST_ASSERT_TRUE(br_on_can_rx(&g_b, ZC_ID(ZC_FN_INFO, 15), 3, info, g_now, &reply));
     TEST_ASSERT_EQUAL_UINT8(3, reply.payload[2]);
     TEST_ASSERT_EQUAL_UINT8(0, reply.payload[6]); /* zero-padded past DLC */
 
     /* Commands seen on the bus (another master?) are not forwarded. */
-    TEST_ASSERT_FALSE(br_on_can_rx(&g_b, ZC_ID(ZC_FN_COMMAND, 1), 8, d, &reply));
+    TEST_ASSERT_FALSE(br_on_can_rx(&g_b, ZC_ID(ZC_FN_COMMAND, 1), 8, d, g_now, &reply));
 }
 
 /* ---- STATE payload, PONG, LED ---------------------------------------------------------- */
@@ -524,18 +538,18 @@ static void test_state_payload_fields(void)
 {
     const br_can_stats_t s = {.tec = 9, .rec = 8, .bus_off = 2, .lost = 7};
     br_set_can_stats(&g_b, &s);
-    br_set_battery(&g_b, true, false);
     g_now = 0x01020304U;
     tick();
     TEST_ASSERT_EQUAL_HEX32(0x01020304U, zb_get_u32(&g_state[ZB_STATE_OFF_TIME]));
     TEST_ASSERT_EQUAL_UINT8(ZB_STATE_STOPPED, g_state[ZB_STATE_OFF_STATE]);
     TEST_ASSERT_EQUAL_HEX16(ZB_STOP_BOOT, zb_get_u16(&g_state[ZB_STATE_OFF_REASONS]));
-    TEST_ASSERT_EQUAL_HEX8(ZB_IN_ESTOP | ZB_IN_BATTERY_LOW, g_state[ZB_STATE_OFF_INPUTS]);
+    TEST_ASSERT_EQUAL_HEX8(ZB_IN_ESTOP, g_state[ZB_STATE_OFF_INPUTS]); /* no battery data yet */
     TEST_ASSERT_EQUAL_UINT8(9, g_state[ZB_STATE_OFF_TEC]);
     TEST_ASSERT_EQUAL_UINT8(8, g_state[ZB_STATE_OFF_REC]);
     TEST_ASSERT_EQUAL_UINT8(2, g_state[ZB_STATE_OFF_BUS_OFF]);
     TEST_ASSERT_EQUAL_UINT8(7, g_state[ZB_STATE_OFF_LOST]);
-    TEST_ASSERT_EQUAL_UINT16(0, zb_get_u16(&g_state[ZB_STATE_OFF_CELL_MIN]));
+    TEST_ASSERT_EQUAL_UINT16(0, zb_get_u16(&g_state[ZB_STATE_OFF_CELL]));
+    TEST_ASSERT_EQUAL_UINT16(0, zb_get_u16(&g_state[ZB_STATE_OFF_PACK]));
 }
 
 /* ---- IMU ------------------------------------------------------------------------------- */
@@ -580,7 +594,7 @@ static void test_imu_sample_in_state(void)
     TEST_ASSERT_EQUAL_HEX8_ARRAY(minus_2_5, &g_state[120], 4);
     /* The neighbours are untouched: last joint byte, battery fields. */
     TEST_ASSERT_EQUAL_UINT8(0, g_state[103]);
-    TEST_ASSERT_EQUAL_UINT32(0, zb_get_u32(&g_state[ZB_STATE_OFF_CELL_MIN]));
+    TEST_ASSERT_EQUAL_UINT32(0, zb_get_u32(&g_state[ZB_STATE_OFF_CELL]));
 }
 
 static void test_imu_stale_sends_zeros(void)
@@ -639,7 +653,7 @@ static void test_imu_never_stops_the_bridge(void)
     {
         advance(ZB_CYCLE_MS);
         send_targets(0x03FF, &k_hold);
-        TEST_ASSERT_EQUAL_size_t(ZB_JOINTS, tick());
+        TEST_ASSERT_EQUAL_UINT(ZB_JOINTS, commands(tick()));
     }
     TEST_ASSERT_EQUAL_INT(ZB_STATE_RUNNING, g_b.state);
     TEST_ASSERT_EQUAL_HEX16(0, g_b.reasons);
@@ -678,6 +692,342 @@ static void test_led_patterns(void)
     send_targets(0x03FF, &k_hold);
     TEST_ASSERT_EQUAL_INT(ZB_RESULT_OK, send_arm(ZB_ARM_KEY));
     TEST_ASSERT_TRUE(br_led(&g_b, 2300));
+}
+
+/* ---- battery guard -------------------------------------------------------------------- */
+
+#define V_FULL   4740U /* 47.40 V: 3950 mV/cell */
+#define V_WARN   4150U /* 41.50 V: 3458 mV/cell, below the warning only */
+#define V_CUTOFF 3900U /* 39.00 V: 3250 mV/cell, below the cut-off */
+
+/** One board's INFO page 2 with this VBUS (10 mV). Returns br_on_can_rx's result. */
+static bool telemetry_from(uint8_t node, uint8_t dlc, uint16_t vbus_x100, zb_packet_t *reply)
+{
+    const zc_info_telemetry_t t = {vbus_x100, 65, 0xFF, 12, ZC_STATE_ARMED, 0};
+    uint8_t d[8];
+    zc_pack_info_telemetry(&t, d);
+    return br_on_can_rx(&g_b, ZC_ID(ZC_FN_INFO, node), dlc, d, g_now, reply);
+}
+
+/** Play the boards: answer every QUERY page 2 in the last tick's output (broadcast = every mapped board). */
+static void answer_queries(size_t n, uint16_t vbus_x100)
+{
+    for (size_t i = 0; i < n; i++)
+    {
+        if (ZC_ID_FN(g_tx[i].id) != ZC_FN_QUERY || g_tx[i].data[0] != ZC_PAGE_TELEMETRY)
+        {
+            continue;
+        }
+        const uint8_t node = ZC_ID_NODE(g_tx[i].id);
+        for (unsigned s = 0; s < ZB_JOINTS; s++)
+        {
+            if (node == ZC_NODE_BROADCAST || node == g_map.joint[s].node)
+            {
+                zb_packet_t reply;
+                TEST_ASSERT_TRUE(telemetry_from(g_map.joint[s].node, 8, vbus_x100, &reply));
+            }
+        }
+    }
+}
+
+/** One RUNNING cycle: the Pi streams, the bridge ticks, the boards answer. */
+static size_t run_cycle(uint16_t vbus_x100)
+{
+    advance(ZB_CYCLE_MS);
+    send_targets(0x03FF, &k_hold);
+    const size_t n = tick();
+    answer_queries(n, vbus_x100);
+    return n;
+}
+
+static bool battery_ok(void)
+{
+    return (g_state[ZB_STATE_OFF_INPUTS] & ZB_IN_BATTERY_OK) != 0U;
+}
+
+static bool battery_low(void)
+{
+    return (g_state[ZB_STATE_OFF_INPUTS] & ZB_IN_BATTERY_LOW) != 0U;
+}
+
+static void test_telemetry_from_mapped_boards_feeds_the_guard(void)
+{
+    zb_packet_t reply;
+    /* Unmapped node 14 and the setup ID 15: forwarded, not counted. */
+    TEST_ASSERT_TRUE(telemetry_from(14, 8, V_CUTOFF, &reply));
+    TEST_ASSERT_TRUE(telemetry_from(ZC_NODE_SETUP, 8, V_CUTOFF, &reply));
+    /* Wrong DLC, or another page: not counted either. */
+    TEST_ASSERT_TRUE(telemetry_from(3, 3, V_CUTOFF, &reply));
+    uint8_t ident[8] = {ZC_PAGE_IDENTITY, 3, 0, 0xD0, 0x07, 0, 0, 0x11};
+    TEST_ASSERT_TRUE(br_on_can_rx(&g_b, ZC_ID(ZC_FN_INFO, 3), 8, ident, g_now, &reply));
+    tick();
+    TEST_ASSERT_FALSE(battery_ok());
+    TEST_ASSERT_EQUAL_UINT32(0, zb_get_u32(&g_state[ZB_STATE_OFF_CELL]));
+
+    /* A mapped board, inverted slot or not: counted, and still forwarded unchanged. */
+    TEST_ASSERT_TRUE(telemetry_from(2, 8, V_FULL, &reply)); /* slot 1, inverted */
+    TEST_ASSERT_EQUAL_UINT8(ZB_PKT_REPLY, reply.type);
+    TEST_ASSERT_EQUAL_HEX16(ZC_ID(ZC_FN_INFO, 2), zb_get_u16(reply.payload));
+    TEST_ASSERT_EQUAL_UINT8(8, reply.payload[2]);
+    TEST_ASSERT_EQUAL_UINT8(ZC_PAGE_TELEMETRY, reply.payload[3]);
+    TEST_ASSERT_EQUAL_UINT16(V_FULL, zb_get_u16(&reply.payload[4]));
+    advance(ZB_CYCLE_MS);
+    tick();
+    TEST_ASSERT_TRUE(battery_ok());
+    TEST_ASSERT_EQUAL_UINT16(V_FULL, zb_get_u16(&g_state[ZB_STATE_OFF_PACK]));
+}
+
+static void test_state_battery_fields(void)
+{
+    zb_packet_t reply;
+    for (uint8_t node = 1; node <= ZB_JOINTS; node++)
+    {
+        TEST_ASSERT_TRUE(telemetry_from(node, 8, V_FULL, &reply));
+    }
+    tick();
+    TEST_ASSERT_EQUAL_UINT(128, ZB_STATE_OFF_CELL);
+    TEST_ASSERT_EQUAL_UINT(130, ZB_STATE_OFF_PACK);
+    /* 3950 mV = 0x0F6E, 4740 = 0x1284, little endian. */
+    const uint8_t want[4] = {0x6E, 0x0F, 0x84, 0x12};
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, &g_state[128], 4);
+    TEST_ASSERT_EQUAL_HEX8(ZB_IN_ESTOP | ZB_IN_BATTERY_OK, g_state[ZB_STATE_OFF_INPUTS]);
+    TEST_ASSERT_EQUAL_UINT8(0, g_state[127]); /* the IMU's last byte untouched */
+
+    /* No answers for longer than BR_BATTERY_SAMPLE_MAX_AGE_MS: unknown, zeros. */
+    advance(BR_BATTERY_SAMPLE_MAX_AGE_MS + 1U);
+    tick();
+    TEST_ASSERT_FALSE(battery_ok());
+    TEST_ASSERT_EQUAL_UINT32(0, zb_get_u32(&g_state[ZB_STATE_OFF_CELL]));
+}
+
+static void test_running_polls_one_board_per_period(void)
+{
+    go_running();
+    tick(); /* the first RUNNING cycle */
+    TEST_ASSERT_EQUAL_UINT(1, count_id(BR_MAX_TX, ZC_ID(ZC_FN_QUERY, 1)));
+    TEST_ASSERT_EQUAL_HEX16(ZC_ID(ZC_FN_QUERY, 1), g_tx[ZB_JOINTS].id); /* after the 10 COMMANDs */
+    TEST_ASSERT_EQUAL_UINT8(1, g_tx[ZB_JOINTS].dlc);
+    TEST_ASSERT_EQUAL_UINT8(ZC_PAGE_TELEMETRY, g_tx[ZB_JOINTS].data[0]);
+
+    /* Then exactly one QUERY per BR_BATTERY_QUERY_PERIOD_MS, to node 2, 3, ...,
+     * 10 and round to 1 again; never a broadcast, never a DISABLE. */
+    const unsigned per = BR_BATTERY_QUERY_PERIOD_MS / ZB_CYCLE_MS;
+    unsigned queries = 0;
+    for (unsigned c = 1; c <= per * ZB_JOINTS; c++)
+    {
+        const size_t n = run_cycle(V_FULL);
+        TEST_ASSERT_EQUAL_UINT(ZB_JOINTS, commands(n));
+        TEST_ASSERT_EQUAL_UINT(0, count_id(n, ZC_ID(ZC_FN_QUERY, ZC_NODE_BROADCAST)));
+        TEST_ASSERT_EQUAL_UINT(0, count_id(n, ZC_ID(ZC_FN_DISABLE, ZC_NODE_BROADCAST)));
+        if (c % per != 0U)
+        {
+            TEST_ASSERT_EQUAL_size_t(ZB_JOINTS, n);
+            continue;
+        }
+        TEST_ASSERT_EQUAL_size_t(ZB_JOINTS + 1U, n);
+        const uint8_t want_node = (uint8_t)((c / per) % ZB_JOINTS + 1U);
+        TEST_ASSERT_EQUAL_HEX16(ZC_ID(ZC_FN_QUERY, want_node), g_tx[ZB_JOINTS].id);
+        queries++;
+    }
+    TEST_ASSERT_EQUAL_UINT(ZB_JOINTS, queries);
+    TEST_ASSERT_EQUAL_INT(ZB_STATE_RUNNING, g_b.state);
+    /* After one round every board has answered: the estimate is known. */
+    TEST_ASSERT_TRUE(battery_ok());
+    TEST_ASSERT_EQUAL_UINT16(V_FULL, zb_get_u16(&g_state[ZB_STATE_OFF_PACK]));
+}
+
+static void test_never_more_than_br_max_tx(void)
+{
+    TEST_ASSERT_EQUAL_UINT(ZB_JOINTS + 1U + BR_ADMIN_PER_CYCLE, BR_MAX_TX);
+    go_running();
+    br_can_frame_t tx[BR_MAX_TX + 1U];
+    const uint8_t page = ZC_PAGE_TELEMETRY;
+    for (unsigned c = 0; c < 2U * BR_BATTERY_QUERY_PERIOD_MS / ZB_CYCLE_MS; c++)
+    {
+        /* Keep the ADMIN queue full and all 10 slots masked. */
+        while (send_admin(ZC_FN_QUERY, 3, 1, &page) == ZB_RESULT_OK)
+        {
+        }
+        TEST_ASSERT_EQUAL_UINT8(BR_ADMIN_QUEUE, g_b.admin_count);
+        memset(&tx[BR_MAX_TX], 0xA5, sizeof tx[BR_MAX_TX]);
+        send_targets(0x03FF, &k_hold);
+        const size_t n = br_tick(&g_b, g_now, tx, g_state);
+        TEST_ASSERT_TRUE(n <= BR_MAX_TX);
+        if (c % (BR_BATTERY_QUERY_PERIOD_MS / ZB_CYCLE_MS) == 0U)
+        {
+            TEST_ASSERT_EQUAL_size_t(BR_MAX_TX, n); /* the worst case really happens */
+        }
+        const uint8_t *canary = (const uint8_t *)&tx[BR_MAX_TX];
+        for (size_t k = 0; k < sizeof tx[BR_MAX_TX]; k++)
+        {
+            TEST_ASSERT_EQUAL_HEX8(0xA5, canary[k]);
+        }
+        advance(ZB_CYCLE_MS);
+    }
+}
+
+static void test_stopped_adds_no_addressed_query(void)
+{
+    /* RUNNING for a while, then stopped: only the broadcast QUERY remains. */
+    go_running();
+    for (unsigned c = 0; c < 20U; c++)
+    {
+        run_cycle(V_FULL);
+    }
+    const zb_packet_t p = pkt(ZB_PKT_STOP, 1, NULL, 0);
+    zb_packet_t reply;
+    TEST_ASSERT_TRUE(br_on_packet(&g_b, &p, g_now, &reply));
+    unsigned broadcasts = 0;
+    for (unsigned c = 0; c < 4U * BR_STOPPED_PERIOD_MS / ZB_CYCLE_MS; c++)
+    {
+        advance(ZB_CYCLE_MS);
+        const size_t n = tick();
+        for (uint8_t node = 1; node <= ZC_NODE_SETUP; node++)
+        {
+            TEST_ASSERT_EQUAL_UINT(0, count_id(n, ZC_ID(ZC_FN_QUERY, node)));
+        }
+        broadcasts += count_id(n, ZC_ID(ZC_FN_QUERY, ZC_NODE_BROADCAST));
+        answer_queries(n, V_FULL);
+    }
+    TEST_ASSERT_EQUAL_UINT(4, broadcasts);
+    TEST_ASSERT_TRUE(battery_ok()); /* the broadcast keeps it fed */
+}
+
+static void test_low_battery_flags_but_keeps_running(void)
+{
+    go_running();
+    for (uint32_t t = 0; t < BR_BATTERY_WARN_HOLD_MS + 600U; t += ZB_CYCLE_MS)
+    {
+        TEST_ASSERT_EQUAL_UINT(ZB_JOINTS, commands(run_cycle(V_WARN)));
+    }
+    TEST_ASSERT_TRUE(battery_low());
+    TEST_ASSERT_TRUE(battery_ok());
+    TEST_ASSERT_EQUAL_INT(ZB_STATE_RUNNING, g_b.state);
+    TEST_ASSERT_EQUAL_HEX16(0, g_b.reasons);
+    TEST_ASSERT_EQUAL_UINT16(3458, zb_get_u16(&g_state[ZB_STATE_OFF_CELL]));
+
+    /* The pack bounces back once the load comes off: still LOW (latched). */
+    for (uint32_t t = 0; t < 5000U; t += ZB_CYCLE_MS)
+    {
+        run_cycle(V_FULL);
+    }
+    TEST_ASSERT_TRUE(battery_low());
+    TEST_ASSERT_EQUAL_UINT16(3950, zb_get_u16(&g_state[ZB_STATE_OFF_CELL]));
+}
+
+static void test_cutoff_latches_stopped_and_refuses_arm(void)
+{
+    go_running();
+    /* The pack sits at 3.25 V/cell. The first RUNNING cycle asks board 1,
+     * which answers before the next one; that next cycle is the first to see
+     * a reading, and the hold runs from there. */
+    const uint32_t first_seen = g_now + 2U * ZB_CYCLE_MS;
+    size_t n = 0;
+    for (unsigned c = 0; g_b.state == ZB_STATE_RUNNING; c++)
+    {
+        TEST_ASSERT_TRUE(c < 2U * BR_BATTERY_CUTOFF_HOLD_MS / ZB_CYCLE_MS);
+        n = run_cycle(V_CUTOFF);
+    }
+    /* Stopped right at the hold time, by the battery, and that cycle carried
+     * no COMMANDs: the DISABLE broadcast went out instead. */
+    TEST_ASSERT_EQUAL_UINT32(first_seen + BR_BATTERY_CUTOFF_HOLD_MS, g_now);
+    TEST_ASSERT_EQUAL_HEX16(ZB_STOP_BATTERY, g_b.reasons);
+    TEST_ASSERT_EQUAL_UINT(0, commands(n));
+    TEST_ASSERT_EQUAL_HEX16(ZC_ID(ZC_FN_DISABLE, ZC_NODE_BROADCAST), g_tx[0].id);
+    TEST_ASSERT_EQUAL_UINT8(ZB_STATE_STOPPED, g_state[ZB_STATE_OFF_STATE]);
+    TEST_ASSERT_EQUAL_HEX16(ZB_STOP_BATTERY, zb_get_u16(&g_state[ZB_STATE_OFF_REASONS]));
+    TEST_ASSERT_TRUE(battery_low());
+
+    /* ARM refused, even after the pack recovers at rest. */
+    send_targets(0x03FF, &k_hold);
+    TEST_ASSERT_EQUAL_INT(ZB_RESULT_BATTERY, send_arm(ZB_ARM_KEY));
+    for (uint32_t t = 0; t < 10000U; t += ZB_CYCLE_MS)
+    {
+        run_cycle(V_FULL);
+    }
+    TEST_ASSERT_TRUE(battery_ok());
+    TEST_ASSERT_EQUAL_UINT16(V_FULL, zb_get_u16(&g_state[ZB_STATE_OFF_PACK]));
+    TEST_ASSERT_TRUE(battery_low());
+    TEST_ASSERT_EQUAL_INT(ZB_RESULT_BATTERY, send_arm(ZB_ARM_KEY));
+    TEST_ASSERT_EQUAL_INT(ZB_STATE_STOPPED, g_b.state);
+    TEST_ASSERT_TRUE((g_b.reasons & ZB_STOP_BATTERY) != 0U);
+
+    /* Only a reboot clears it. */
+    br_init(&g_b, &g_map, false);
+    go_running();
+}
+
+static void test_one_bad_board_cannot_stop_the_robot(void)
+{
+    go_running();
+    /* Board 4 reads 30 V; the rest read the real 47.4 V. */
+    for (uint32_t t = 0; t < 10000U; t += ZB_CYCLE_MS)
+    {
+        advance(ZB_CYCLE_MS);
+        send_targets(0x03FF, &k_hold);
+        const size_t n = tick();
+        for (size_t i = 0; i < n; i++)
+        {
+            if (ZC_ID_FN(g_tx[i].id) == ZC_FN_QUERY)
+            {
+                const uint8_t node = ZC_ID_NODE(g_tx[i].id);
+                zb_packet_t reply;
+                TEST_ASSERT_TRUE(telemetry_from(node, 8, node == 4U ? 3000U : V_FULL, &reply));
+            }
+        }
+    }
+    TEST_ASSERT_EQUAL_INT(ZB_STATE_RUNNING, g_b.state);
+    TEST_ASSERT_FALSE(battery_low());
+    TEST_ASSERT_EQUAL_UINT16(V_FULL, zb_get_u16(&g_state[ZB_STATE_OFF_PACK]));
+}
+
+static void test_arm_refused_on_a_flat_pack_before_the_hold(void)
+{
+    zb_packet_t reply;
+    release_estop();
+    TEST_ASSERT_TRUE(telemetry_from(1, 8, V_CUTOFF, &reply));
+    tick(); /* one estimate, far from the 3 s hold */
+    TEST_ASSERT_FALSE(g_b.battery_cutoff);
+    send_targets(0x03FF, &k_hold);
+    TEST_ASSERT_EQUAL_INT(ZB_RESULT_BATTERY, send_arm(ZB_ARM_KEY));
+    TEST_ASSERT_EQUAL_INT(ZB_STATE_STOPPED, g_b.state);
+
+    /* Above the cut-off (only below the warning): ARM goes through. */
+    TEST_ASSERT_TRUE(telemetry_from(1, 8, V_WARN, &reply));
+    advance(ZB_CYCLE_MS);
+    tick();
+    send_targets(0x03FF, &k_hold);
+    TEST_ASSERT_EQUAL_INT(ZB_RESULT_OK, send_arm(ZB_ARM_KEY));
+}
+
+static void test_guard_flag_in_state(void)
+{
+    tick();
+    TEST_ASSERT_EQUAL_HEX8(0, g_state[ZB_STATE_OFF_INPUTS] & ZB_IN_GUARD_OFF);
+    br_set_battery_guard(&g_b, false);
+    advance(ZB_CYCLE_MS);
+    tick();
+    TEST_ASSERT_EQUAL_HEX8(ZB_IN_GUARD_OFF, g_state[ZB_STATE_OFF_INPUTS] & ZB_IN_GUARD_OFF);
+}
+
+static void test_guard_off_reports_but_never_stops(void)
+{
+    zb_packet_t reply;
+    br_set_battery_guard(&g_b, false);
+    /* A known pack below the cut-off doesn't block ARM on a bench build. */
+    TEST_ASSERT_TRUE(telemetry_from(1, 8, 3600U, &reply));
+    tick();
+    go_running();
+    for (uint32_t t = 0; t < 10000U; t += ZB_CYCLE_MS)
+    {
+        TEST_ASSERT_EQUAL_UINT(ZB_JOINTS, commands(run_cycle(3600U))); /* 36 V bench supply */
+    }
+    TEST_ASSERT_EQUAL_INT(ZB_STATE_RUNNING, g_b.state);
+    TEST_ASSERT_EQUAL_HEX16(0, g_b.reasons);
+    TEST_ASSERT_FALSE(battery_low());
+    TEST_ASSERT_TRUE(battery_ok());
+    TEST_ASSERT_EQUAL_UINT16(3000, zb_get_u16(&g_state[ZB_STATE_OFF_CELL]));
+    TEST_ASSERT_EQUAL_UINT16(3600, zb_get_u16(&g_state[ZB_STATE_OFF_PACK]));
 }
 
 /* ---- joint map ------------------------------------------------------------------------- */
@@ -764,6 +1114,17 @@ int main(void)
     RUN_TEST(test_imu_freshness_survives_clock_wrap);
     RUN_TEST(test_imu_stamped_after_tick_clock_is_fresh);
     RUN_TEST(test_imu_never_stops_the_bridge);
+    RUN_TEST(test_telemetry_from_mapped_boards_feeds_the_guard);
+    RUN_TEST(test_state_battery_fields);
+    RUN_TEST(test_running_polls_one_board_per_period);
+    RUN_TEST(test_never_more_than_br_max_tx);
+    RUN_TEST(test_stopped_adds_no_addressed_query);
+    RUN_TEST(test_low_battery_flags_but_keeps_running);
+    RUN_TEST(test_cutoff_latches_stopped_and_refuses_arm);
+    RUN_TEST(test_one_bad_board_cannot_stop_the_robot);
+    RUN_TEST(test_arm_refused_on_a_flat_pack_before_the_hold);
+    RUN_TEST(test_guard_flag_in_state);
+    RUN_TEST(test_guard_off_reports_but_never_stops);
     RUN_TEST(test_pong);
     RUN_TEST(test_led_patterns);
     RUN_TEST(test_default_map_valid);

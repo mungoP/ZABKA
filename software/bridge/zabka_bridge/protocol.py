@@ -44,6 +44,8 @@ ARM_KEY = 0xA5
 STATE_BOOT, STATE_STOPPED, STATE_RUNNING = 0, 1, 2
 BRIDGE_STATE_NAMES = {0: "BOOT", 1: "STOPPED", 2: "RUNNING"}
 
+STOP_BATTERY = 0x0020  # average cell below the cut-off (from motor-board VBUS); latched until reboot
+
 STOP_REASONS = {
     0x0001: "boot",
     0x0002: "e-stop",
@@ -55,9 +57,10 @@ STOP_REASONS = {
 }
 
 IN_ESTOP = 0x01
-IN_BATTERY_LOW = 0x02
+IN_BATTERY_LOW = 0x02  # average cell below the warning level: sit down (latched until reboot)
 IN_IMU_OK = 0x04
-IN_BMS_OK = 0x08
+IN_BATTERY_OK = 0x08  # battery fields are fresh: pack voltage from the motor boards' VBUS
+IN_GUARD_OFF = 0x10  # bench firmware: the battery guard is off; never walk on the battery
 
 RESULT_NAMES = {
     0: "OK",
@@ -518,7 +521,12 @@ def pack_admin(fn: int, node: int, data: bytes = b"") -> bytes:
 
 @dataclass
 class BridgeState:
-    """A STATE packet."""
+    """A STATE packet.
+
+    cell_mv is the AVERAGE cell (pack / cell count): the bridge only sees the
+    pack voltage, as the motor boards measure it on VBUS. Both battery fields
+    read 0 while the estimate is unknown; check battery_ok.
+    """
 
     uptime_ms: int
     state: int
@@ -534,7 +542,7 @@ class BridgeState:
     joints_raw: list[bytes]
     gyro: tuple[float, float, float]
     accel: tuple[float, float, float]
-    cell_min_mv: int
+    cell_mv: int
     pack_v: float
 
     @classmethod
@@ -557,7 +565,7 @@ class BridgeState:
             joints_raw=raw,
             gyro=struct.unpack_from("<3f", p, 104),
             accel=struct.unpack_from("<3f", p, 116),
-            cell_min_mv=struct.unpack_from("<H", p, 128)[0],
+            cell_mv=struct.unpack_from("<H", p, 128)[0],
             pack_v=struct.unpack_from("<H", p, 130)[0] / 100,
         )
 
@@ -577,6 +585,26 @@ class BridgeState:
     def imu_ok(self) -> bool:
         """True when gyro and accel hold a fresh sample. When False they are zeros, not data."""
         return bool(self.inputs & IN_IMU_OK)
+
+    @property
+    def battery_ok(self) -> bool:
+        """True when cell_mv and pack_v are fresh. When False they are zeros, not data."""
+        return bool(self.inputs & IN_BATTERY_OK)
+
+    @property
+    def battery_low(self) -> bool:
+        """Average cell below the warning level: sit down. Latched until the bridge reboots."""
+        return bool(self.inputs & IN_BATTERY_LOW)
+
+    @property
+    def guard_off(self) -> bool:
+        """Bench firmware (esp32c3_bench): the battery guard never sets LOW or CUT-OFF."""
+        return bool(self.inputs & IN_GUARD_OFF)
+
+    @property
+    def battery_cutoff(self) -> bool:
+        """Average cell below the cut-off: the bridge is STOPPED and refuses ARM until it reboots."""
+        return bool(self.reasons & STOP_BATTERY)
 
 
 @dataclass

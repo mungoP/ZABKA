@@ -7,6 +7,7 @@ idf_component_register(
         "pi_link.c"
         "io.c"
         "imu.c"
+        "../core/src/battery.c"
         "../core/src/bridge.c"
         "../core/src/joint_map.c"
         "../core/src/lsm6dsv.c"

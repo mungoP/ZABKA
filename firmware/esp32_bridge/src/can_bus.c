@@ -8,7 +8,8 @@
  * All IDs are accepted in hardware and sorted in bridge.c: at 200 Hz the bus
  * carries about 4000 frames/s, which is nothing for the receive task.
  * The RX queue holds 32 frames: the 10 STATE replies of one cycle arrive about
- * 120 us apart, plus ACK/INFO from up to 10 broadcast QUERY answers.
+ * 120 us apart, plus ACK/INFO from up to 10 broadcast QUERY answers (STOPPED)
+ * or the one battery QUERY answer (RUNNING).
  */
 #include "can_bus.h"
 
@@ -21,6 +22,13 @@
 #include "pi_link.h"
 
 static const char *TAG = "can";
+
+/* One whole cycle's frames must fit, so can_bus_send() never finds it full in
+ * normal running: BR_MAX_TX = 10 COMMANDs + 1 battery QUERY + 2 ADMIN. They
+ * take under 2 ms on the wire, so the queue is empty again before the next
+ * cycle. */
+#define TX_QUEUE_LEN 16
+_Static_assert(BR_MAX_TX <= TX_QUEUE_LEN, "a cycle's frames must fit the TWAI TX queue");
 
 static volatile uint32_t s_tx_full;  /* frames dropped because the TX queue was full */
 static volatile uint32_t s_bus_offs; /* bus-off events */
@@ -76,8 +84,11 @@ static void rx_task(void *arg)
         }
         zb_packet_t reply;
         app_lock();
+        /* Read the clock under the lock, as the cycle task does: no VBUS
+         * reading is then stamped older than a tick that has already run. */
+        const uint32_t now = app_now_ms();
         const bool forward =
-            br_on_can_rx(&g_bridge, (uint16_t)m.identifier, (uint8_t)m.data_length_code, m.data, &reply);
+            br_on_can_rx(&g_bridge, (uint16_t)m.identifier, (uint8_t)m.data_length_code, m.data, now, &reply);
         app_unlock();
         if (forward)
         {
@@ -137,7 +148,7 @@ static void error_task(void *arg)
 bool can_bus_start(void)
 {
     twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(PIN_CAN_TX, PIN_CAN_RX, TWAI_MODE_NORMAL);
-    g.tx_queue_len = 16; /* 10 COMMANDs + 2 ADMIN per cycle */
+    g.tx_queue_len = TX_QUEUE_LEN;
     g.rx_queue_len = 32;
     g.alerts_enabled = TWAI_ALERT_BUS_OFF | TWAI_ALERT_BUS_RECOVERED | TWAI_ALERT_ERR_PASS | TWAI_ALERT_RX_QUEUE_FULL;
     const twai_timing_config_t t = TWAI_TIMING_CONFIG_1MBITS();
