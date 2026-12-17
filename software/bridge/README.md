@@ -20,7 +20,7 @@ The port defaults to `$ZABKA_BRIDGE_PORT`, or else the first `/dev/ttyACM*` (Pi)
 | Command | What it does |
 | --- | --- |
 | `ping` | Firmware and protocol version, joint map, bridge state, stop reasons |
-| `monitor` | Live bridge status and every slot's position, velocity, current, temperature, state and fault. ACK/INFO/LOG lines as they arrive |
+| `monitor` | Live bridge status, IMU, battery (pack and average cell voltage, low/cut-off), and every slot's position, velocity, current, temperature, state and fault. Page-2 telemetry replies are folded into one `vbus:` line per board (`--replies` prints each one). Other ACK/INFO/LOG lines as they arrive |
 | `scan` | Broadcast QUERY page 0: every board's ID, variant, gear, flags |
 | `query NODE PAGE` | One INFO page (0 identity, 1 calibration, 2 telemetry, 3 fault), node 0 for all |
 | `config --node N --variant 170\|240 [--gear 20] [--ntc]` | Set up a new board. **Only one board on the bus** |

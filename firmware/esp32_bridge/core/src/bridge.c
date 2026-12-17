@@ -10,6 +10,15 @@
 
 #define SLOT_BITS ((uint16_t)((1U << ZB_JOINTS) - 1U))
 
+/* STOPPED sends DISABLE + QUERY + ADMIN; RUNNING sends the COMMANDs + one
+ * battery QUERY + ADMIN. Both must fit the caller's tx array. */
+_Static_assert(BR_MAX_TX >= 2U + BR_ADMIN_PER_CYCLE, "tx array too small for STOPPED");
+_Static_assert(BR_MAX_TX >= ZB_JOINTS + 1U + BR_ADMIN_PER_CYCLE, "tx array too small for RUNNING");
+/* Each board is asked every ZB_JOINTS x BR_BATTERY_QUERY_PERIOD_MS while
+ * RUNNING; its reading must outlive at least two of those rounds. */
+_Static_assert(BR_BATTERY_SAMPLE_MAX_AGE_MS >= 2U * ZB_JOINTS * BR_BATTERY_QUERY_PERIOD_MS,
+               "battery readings would age out between polls");
+
 /* ---- Stop latch ------------------------------------------------------------------------ */
 
 static void stop(bridge_t *b, uint16_t reason)
@@ -32,7 +41,15 @@ void br_init(bridge_t *b, const br_joint_map_t *map, bool crashed)
     {
         b->age[i] = 255U;
     }
+    br_battery_config_t cfg;
+    br_battery_default_config(&cfg);
+    br_battery_init(&b->battery, &cfg);
     stop(b, (uint16_t)(ZB_STOP_BOOT | (crashed ? ZB_STOP_CRASH : 0U)));
+}
+
+void br_set_battery_guard(bridge_t *b, bool enabled)
+{
+    br_battery_set_enabled(&b->battery, enabled);
 }
 
 /* ---- Inputs ---------------------------------------------------------------------------- */
@@ -84,6 +101,32 @@ void br_set_battery(bridge_t *b, bool low, bool cutoff)
 void br_set_can_stats(bridge_t *b, const br_can_stats_t *s)
 {
     b->can = *s;
+}
+
+void br_set_imu(bridge_t *b, const float gyro[3], const float accel[3], uint32_t now_ms)
+{
+    memcpy(b->gyro, gyro, sizeof b->gyro);
+    memcpy(b->accel, accel, sizeof b->accel);
+    b->imu_ms = now_ms;
+    b->imu_seen = true;
+}
+
+void br_set_imu_absent(bridge_t *b)
+{
+    b->imu_seen = false;
+    memset(b->gyro, 0, sizeof b->gyro);
+    memset(b->accel, 0, sizeof b->accel);
+}
+
+/*
+ * Signed difference, as in targets_fresh(): a sample stamped a moment after
+ * the cycle task read its clock is fresh, and the 49.7-day wrap is handled.
+ * A sample over 24.8 days old would look fresh again, but the IMU task clears
+ * imu_seen long before that when the chip stops answering.
+ */
+static bool imu_fresh(const bridge_t *b, uint32_t now_ms)
+{
+    return b->imu_seen && (int32_t)(now_ms - b->imu_ms) <= (int32_t)BR_IMU_FRESH_MS;
 }
 
 /* ---- Pi packets ------------------------------------------------------------------------ */
@@ -217,7 +260,9 @@ static zb_result_t on_arm(bridge_t *b, const zb_packet_t *p, uint32_t now_ms)
     {
         return ZB_RESULT_BUS_OFF;
     }
-    if (b->battery_cutoff)
+    /* Latched cut-off, or a pack already below it whose hold hasn't run out
+     * yet (say, just after a reboot on a flat battery). */
+    if (b->battery_cutoff || br_battery_below_cutoff_now(&b->battery))
     {
         return ZB_RESULT_BATTERY;
     }
@@ -259,7 +304,7 @@ bool br_on_packet(bridge_t *b, const zb_packet_t *p, uint32_t now_ms, zb_packet_
 
 /* ---- CAN receive ----------------------------------------------------------------------- */
 
-bool br_on_can_rx(bridge_t *b, uint16_t id, uint8_t dlc, const uint8_t *data, zb_packet_t *reply)
+bool br_on_can_rx(bridge_t *b, uint16_t id, uint8_t dlc, const uint8_t *data, uint32_t now_ms, zb_packet_t *reply)
 {
     const uint8_t fn = ZC_ID_FN(id);
     if (dlc > 8U || id > 0x7FFU)
@@ -280,6 +325,18 @@ bool br_on_can_rx(bridge_t *b, uint16_t id, uint8_t dlc, const uint8_t *data, zb
         }
         b->received = (uint16_t)(b->received | (1U << (unsigned)slot));
         return false;
+    }
+    if (fn == ZC_FN_INFO && dlc == ZC_INFO_DLC && data[0] == ZC_PAGE_TELEMETRY)
+    {
+        /* Only boards in the map: a stray board (node 15, a spare on the
+         * bench) isn't on this pack's rail as far as the bridge knows. */
+        const int slot = br_joint_map_slot(b->map, ZC_ID_NODE(id));
+        if (slot >= 0)
+        {
+            zc_info_telemetry_t t;
+            zc_unpack_info_telemetry(data, &t);
+            br_battery_sample(&b->battery, (unsigned)slot, t.vbus_x100, now_ms);
+        }
     }
     if (fn == ZC_FN_ACK || fn == ZC_FN_INFO)
     {
@@ -315,11 +372,15 @@ static void close_cycle(bridge_t *b)
 
 static void build_state(const bridge_t *b, uint32_t now_ms, uint8_t *s)
 {
+    const bool imu_ok = imu_fresh(b, now_ms);
     memset(s, 0, ZB_STATE_LEN);
     zb_put_u32(&s[ZB_STATE_OFF_TIME], now_ms);
     s[ZB_STATE_OFF_STATE] = (uint8_t)b->state;
     zb_put_u16(&s[ZB_STATE_OFF_REASONS], b->reasons);
-    s[ZB_STATE_OFF_INPUTS] = (uint8_t)((b->estop ? ZB_IN_ESTOP : 0U) | (b->battery_low ? ZB_IN_BATTERY_LOW : 0U));
+    s[ZB_STATE_OFF_INPUTS] = (uint8_t)((b->estop ? ZB_IN_ESTOP : 0U) | (b->battery_low ? ZB_IN_BATTERY_LOW : 0U) |
+                                       (imu_ok ? ZB_IN_IMU_OK : 0U) |
+                                       (b->battery.known ? ZB_IN_BATTERY_OK : 0U) |
+                                       (b->battery.cfg.enabled ? 0U : ZB_IN_GUARD_OFF));
     s[ZB_STATE_OFF_TEC] = b->can.tec;
     s[ZB_STATE_OFF_REC] = b->can.rec;
     s[ZB_STATE_OFF_BUS_OFF] = b->can.bus_off;
@@ -327,7 +388,19 @@ static void build_state(const bridge_t *b, uint32_t now_ms, uint8_t *s)
     zb_put_u16(&s[ZB_STATE_OFF_FRESH], b->fresh);
     memcpy(&s[ZB_STATE_OFF_AGE], b->age, ZB_JOINTS);
     memcpy(&s[ZB_STATE_OFF_JOINTS], b->replies, sizeof b->replies);
-    /* IMU and battery fields stay zero until those drivers exist; their ZB_IN_ bits say so. */
+    /* A stale IMU sample goes out as zeros, not its last values, so nothing on
+     * the Pi can mistake it for live data even if it ignores IMU_OK. */
+    if (imu_ok)
+    {
+        for (unsigned i = 0; i < 3U; i++)
+        {
+            zb_put_f32(&s[ZB_STATE_OFF_GYRO + 4U * i], b->gyro[i]);
+            zb_put_f32(&s[ZB_STATE_OFF_ACCEL + 4U * i], b->accel[i]);
+        }
+    }
+    /* Both read 0 while the estimate is unknown (battery.h). */
+    zb_put_u16(&s[ZB_STATE_OFF_CELL], b->battery.cell_mv);
+    zb_put_u16(&s[ZB_STATE_OFF_PACK], b->battery.pack_x100);
 }
 
 static void put_frame(br_can_frame_t *f, uint16_t id, uint8_t dlc, const uint8_t *data)
@@ -351,6 +424,11 @@ size_t br_tick(bridge_t *b, uint32_t now_ms, br_can_frame_t tx[BR_MAX_TX], uint8
         stop(b, ZB_STOP_PI_TIMEOUT);
     }
 
+    /* 1b. Battery guard. Its flags latch inside battery.c; applying them here,
+     *     before this cycle's frames, means a cut-off sends no COMMANDs. */
+    br_battery_update(&b->battery, now_ms);
+    br_set_battery(b, b->battery.low, b->battery.cutoff);
+
     /* 2. Close the cycle that just ended and report it. */
     close_cycle(b);
     build_state(b, now_ms, state_payload);
@@ -364,6 +442,16 @@ size_t br_tick(bridge_t *b, uint32_t now_ms, br_can_frame_t tx[BR_MAX_TX], uint8
             {
                 put_frame(&tx[n++], ZC_ID(ZC_FN_COMMAND, b->map->joint[i].node), ZC_COMMAND_DLC, b->targets[i]);
             }
+        }
+        /* The battery guard's VBUS, one board per BR_BATTERY_QUERY_PERIOD_MS.
+         * After the COMMANDs, which matter more this cycle. */
+        if ((uint32_t)(now_ms - b->battery_query_ms) >= BR_BATTERY_QUERY_PERIOD_MS)
+        {
+            const uint8_t page = ZC_PAGE_TELEMETRY;
+            const uint8_t node = b->map->joint[b->battery_query_slot].node;
+            put_frame(&tx[n++], ZC_ID(ZC_FN_QUERY, node), 1, &page);
+            b->battery_query_slot = (uint8_t)((b->battery_query_slot + 1U) % ZB_JOINTS);
+            b->battery_query_ms = now_ms;
         }
     }
     else if (b->stopped_tx_due || (uint32_t)(now_ms - b->stopped_tx_ms) >= BR_STOPPED_PERIOD_MS)

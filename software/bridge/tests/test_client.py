@@ -160,3 +160,104 @@ def test_cli_parses_and_filters_background_replies():
     telemetry = zp.Reply(zp.can_id(zp.FN_INFO, 1), bytes([zp.PAGE_TELEMETRY]) + bytes(7))
     assert cli.is_background(disable_ack) and cli.is_background(telemetry)
     assert not cli.is_background(enable_ack)
+
+
+def test_cli_formats_imu():
+    from zabka_bridge import cli
+
+    p = bytearray(state_payload())
+    struct.pack_into("<3f", p, 104, 0.5, -0.25, 0.0)
+    struct.pack_into("<3f", p, 116, 0.0, 0.0, 9.80665)
+    p[7] = zp.IN_IMU_OK
+    st = zp.BridgeState.unpack(bytes(p))
+    assert st.imu_ok
+    line = cli.format_imu(st)
+    assert "gyro  +0.500  -0.250  +0.000 rad/s" in line
+    assert "accel   +0.00   +0.00   +9.81 m/s^2" in line
+    assert line.endswith("|a|  9.81")
+
+    # IMU_OK clear: the bridge sends zeros, and the monitor must not show them as data.
+    p[7] = 0
+    stale = zp.BridgeState.unpack(bytes(p))
+    assert not stale.imu_ok
+    assert "no fresh sample" in cli.format_imu(stale)
+    assert "rad/s" not in cli.format_imu(stale)
+
+
+def _battery_state(cell_mv: int, pack_x100: int, inputs: int, reasons: int = 0x0001) -> zp.BridgeState:
+    p = bytearray(state_payload())
+    struct.pack_into("<H", p, 5, reasons)
+    p[7] = inputs
+    struct.pack_into("<HH", p, 128, cell_mv, pack_x100)
+    return zp.BridgeState.unpack(bytes(p))
+
+
+def test_cli_formats_battery():
+    from zabka_bridge import cli
+
+    ok = cli.format_battery(_battery_state(3950, 4740, zp.IN_BATTERY_OK))
+    assert ok == "battery: pack 47.40 V  cell 3.950 V avg  OK"
+
+    low = cli.format_battery(_battery_state(3458, 4150, zp.IN_BATTERY_OK | zp.IN_BATTERY_LOW))
+    assert low.startswith("battery: pack 41.50 V  cell 3.458 V avg  LOW")
+    assert "OK" not in low
+
+    cut = cli.format_battery(
+        _battery_state(3250, 3900, zp.IN_BATTERY_OK | zp.IN_BATTERY_LOW, reasons=zp.STOP_BATTERY)
+    )
+    assert "cell 3.250 V avg  CUT-OFF" in cut and "LOW" not in cut
+
+    # No fresh VBUS: the zeros are not shown as volts, but a latched state still is.
+    none = cli.format_battery(_battery_state(0, 0, 0))
+    assert none == "battery: no data (no fresh VBUS from the boards)"
+    stale_low = cli.format_battery(_battery_state(0, 0, zp.IN_BATTERY_LOW))
+    assert "no data" in stale_low and "LOW" in stale_low and " V " not in stale_low
+
+    # Bench firmware: always flagged, never "OK".
+    bench = cli.format_battery(_battery_state(3000, 3600, zp.IN_BATTERY_OK | zp.IN_GUARD_OFF))
+    assert bench.startswith("battery: pack 36.00 V  cell 3.000 V avg  GUARD OFF")
+    assert not bench.endswith("OK")
+
+
+def _telemetry(node: int, vbus_x100: int) -> zp.Reply:
+    return zp.Reply(zp.can_id(zp.FN_INFO, node), bytes([zp.PAGE_TELEMETRY]) + struct.pack("<H", vbus_x100) + bytes(5))
+
+
+def test_telemetry_folds_into_one_line():
+    from zabka_bridge import cli
+
+    t = cli.TelemetryTable()
+    assert t.format(now=0.0) == "vbus: no telemetry from the boards"
+    # A STOPPED second's worth: 20 broadcasts x 10 boards; only the latest per node is kept.
+    for k in range(20):
+        for node in range(1, 11):
+            assert t.feed(_telemetry(node, 4700 + k), now=k * 0.05)
+    line = t.format(now=1.0)
+    assert line == "vbus: " + " ".join(f"{n}:47.19" for n in range(1, 11)) + " V"
+    # Other replies are not telemetry.
+    assert not t.feed(zp.Reply(zp.can_id(zp.FN_INFO, 3), bytes([zp.PAGE_IDENTITY]) + bytes(7)), now=1.0)
+    assert not t.feed(zp.Reply(zp.can_id(zp.FN_ACK, 3), bytes([zp.FN_DISABLE]) + bytes(7)), now=1.0)
+    assert not t.feed(zp.Reply(zp.can_id(zp.FN_INFO, 3), bytes([zp.PAGE_TELEMETRY, 1])), now=1.0)  # short
+    # A node that went quiet drops out after max_age.
+    t.feed(_telemetry(4, 3000), now=2.5)
+    assert t.vbus(now=3.0) == {4: 30.0}
+
+
+def test_monitor_prints_one_line_not_one_per_telemetry_reply(capsys):
+    from zabka_bridge import cli
+
+    t = cli.TelemetryTable()
+    quiet = cli.monitor_reply_printer(t, show_all=False)
+    for node in range(1, 11):
+        quiet(_telemetry(node, 4740))
+    quiet(zp.Reply(zp.can_id(zp.FN_ACK, 1), bytes([zp.FN_DISABLE, 0, 3, 0, 0, 0, 0, 0])))
+    assert capsys.readouterr().out == ""
+    assert sorted(t.vbus()) == list(range(1, 11))
+    # Replies the user asked for are still printed.
+    quiet(zp.Reply(zp.can_id(zp.FN_ACK, 2), bytes([zp.FN_ZERO, 0, 1, 0, 0, 0, 0, 0])))
+    assert "node 2 ACK ZERO: OK" in capsys.readouterr().out
+    # --replies prints everything, and still feeds the table.
+    loud = cli.monitor_reply_printer(t, show_all=True)
+    loud(_telemetry(5, 4100))
+    assert "node 5 telemetry: VBUS 41.00 V" in capsys.readouterr().out
+    assert t.vbus()[5] == pytest.approx(41.0)

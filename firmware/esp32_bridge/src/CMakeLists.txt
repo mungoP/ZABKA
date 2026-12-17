@@ -6,8 +6,11 @@ idf_component_register(
         "can_bus.c"
         "pi_link.c"
         "io.c"
+        "imu.c"
+        "../core/src/battery.c"
         "../core/src/bridge.c"
         "../core/src/joint_map.c"
+        "../core/src/lsm6dsv.c"
     INCLUDE_DIRS
         "."
         "../core/include"
@@ -15,6 +18,7 @@ idf_component_register(
     PRIV_REQUIRES
         driver
         esp_driver_gpio
+        esp_driver_i2c
         esp_driver_usb_serial_jtag
         esp_timer
         freertos

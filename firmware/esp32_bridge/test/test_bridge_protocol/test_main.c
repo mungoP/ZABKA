@@ -208,7 +208,7 @@ static void test_vectors_state(void)
     zb_put_f32(&p[ZB_STATE_OFF_GYRO + 4], -0.25f);
     zb_put_f32(&p[ZB_STATE_OFF_GYRO + 8], 1.0f);
     zb_put_f32(&p[ZB_STATE_OFF_ACCEL + 8], 9.81f);
-    zb_put_u16(&p[ZB_STATE_OFF_CELL_MIN], 3950);
+    zb_put_u16(&p[ZB_STATE_OFF_CELL], 3950);
     zb_put_u16(&p[ZB_STATE_OFF_PACK], 4740);
     assert_frame(ZBV_STATE, ZB_PKT_STATE, 42, p, sizeof p);
 }

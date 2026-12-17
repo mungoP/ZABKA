@@ -105,14 +105,15 @@ typedef enum
 #define ZB_STOP_PI_TIMEOUT  0x0004U /**< No TARGETS for ZB_PI_TIMEOUT_MS while RUNNING. */
 #define ZB_STOP_PI_REQUEST  0x0008U /**< STOP packet. */
 #define ZB_STOP_CAN_BUS_OFF 0x0010U /**< The TWAI controller went bus-off. */
-#define ZB_STOP_BATTERY     0x0020U /**< A cell below the cut-off (BMS). */
+#define ZB_STOP_BATTERY     0x0020U /**< Average cell below the cut-off (from motor-board VBUS). */
 #define ZB_STOP_CRASH       0x0040U /**< The last reset was a panic or watchdog. */
 
 /** Input flags (STATE byte 7). */
 #define ZB_IN_ESTOP       0x01U /**< E-stop input reads "stop" right now. */
-#define ZB_IN_BATTERY_LOW 0x02U /**< A cell is below the warning level: sit down. */
+#define ZB_IN_BATTERY_LOW 0x02U /**< Average cell below the warning level: sit down. Latched until reboot. */
 #define ZB_IN_IMU_OK      0x04U /**< The IMU fields hold a fresh sample. */
-#define ZB_IN_BMS_OK      0x08U /**< The battery fields are fresh (under 3 s old). */
+#define ZB_IN_BATTERY_OK  0x08U /**< Battery fields are fresh: pack voltage from the motor boards' VBUS. */
+#define ZB_IN_GUARD_OFF   0x10U /**< Bench firmware: the battery guard is off. Never walk on the battery with this set. */
 
 /** BRIDGE_ACK byte 2. */
 typedef enum
@@ -125,7 +126,7 @@ typedef enum
     ZB_RESULT_NO_TARGETS = 5, /**< ARM refused: no TARGETS in the last ZB_PI_TIMEOUT_MS. */
     ZB_RESULT_QUEUE_FULL = 6, /**< Too many ADMIN frames waiting; try again. */
     ZB_RESULT_BUS_OFF = 7,    /**< ARM refused: CAN is bus-off. */
-    ZB_RESULT_BATTERY = 8,    /**< ARM refused: a cell is below the cut-off. */
+    ZB_RESULT_BATTERY = 8,    /**< ARM refused: average cell below the cut-off (from motor-board VBUS). */
 } zb_result_t;
 
 #define ZB_ARM_KEY 0xA5U /**< ARM payload byte 0. */
@@ -188,8 +189,10 @@ typedef enum
  *              first reply.
  *   [104..115] gyro x, y, z, rad/s (float32)
  *   [116..127] accel x, y, z, m/s^2 (float32)
- *   [128..129] lowest cell, mV (0 = unknown)
- *   [130..131] pack voltage, 10 mV (0 = unknown)
+ *   [128..129] average cell, mV (pack / cell count; 0 = unknown). Nothing
+ *              on the robot sees single cells while it walks.
+ *   [130..131] pack voltage, 10 mV: the median of the motor boards' VBUS
+ *              readings (0 = unknown)
  */
 #define ZB_STATE_LEN          132U
 #define ZB_STATE_OFF_TIME     0U
@@ -205,7 +208,7 @@ typedef enum
 #define ZB_STATE_OFF_JOINTS   24U
 #define ZB_STATE_OFF_GYRO     104U
 #define ZB_STATE_OFF_ACCEL    116U
-#define ZB_STATE_OFF_CELL_MIN 128U
+#define ZB_STATE_OFF_CELL     128U
 #define ZB_STATE_OFF_PACK     130U
 
 /*
